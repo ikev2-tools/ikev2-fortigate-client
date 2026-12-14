@@ -1,4 +1,4 @@
-# Publie une version sur GitHub : tag vX.Y.Z + page Release avec les binaires de dist\ et leurs empreintes SHA-256.
+﻿# Publie une version sur GitHub : tag vX.Y.Z + page Release avec les binaires de dist\ et leurs empreintes SHA-256.
 #
 #   .\publish.ps1                 # construit dist\ (tests compris)
 #   .\release.ps1 1.2.0           # crée le tag v1.2.0, la Release et y attache les binaires

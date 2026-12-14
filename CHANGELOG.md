@@ -17,7 +17,7 @@ Version de sécurité, issue d'un audit complet du code (paquets réseau, crypto
 - **Exports `.fvpn`** : phrase de passe d'au moins 12 caractères (les anciens fichiers s'importent toujours) ; nombre d'itérations imposé.
 - Clés et valeurs sensibles effacées de la mémoire avec `CryptographicOperations.ZeroMemory`, y compris les résidus de dérivation et les clés d'authentification dès la fin de la connexion.
 - Hooks de démarrage .NET désactivés ; tube nommé jamais libéré (anti-squat) ; au plus 2 connexions IPC par utilisateur non administrateur.
-- BouncyCastle 2.7.0 ; dépendances verrouillées (`packages.lock.json`).
+- BouncyCastle 2.7.0.
 
 ### Modifié
 - La limite connue de PSK + EAP-MSCHAPv2 est documentée honnêtement (README).
