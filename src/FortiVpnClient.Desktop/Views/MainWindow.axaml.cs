@@ -108,6 +108,7 @@ public partial class MainWindow : Window
         ProblemIcon.Stroke = Res(error ? "ErrorBorder" : "WarnBorder");
         ProblemTitle.Text = Loc.T($"{p.StageLabel} : {p.Cause}", $"{p.StageLabel}: {p.Cause}");
         ProblemAdvice.Text = Tr.F("ToDo", p.Advice);
+        TrustServerButton.IsVisible = _vm.ServerChanged;
         ProblemPanel.IsVisible = true;
     }
 
@@ -370,6 +371,16 @@ public partial class MainWindow : Window
             return;
         var errors = await _vm.DeleteProfileAsync(p.Id);
         _vm.AddLog(errors is null ? Tr.F("ProfileDeleted", p.Name) : Tr.F("DeleteFailed", string.Join(" ", errors)));
+    }
+
+    // FortiGate différent de celui enregistré : confirmation explicite avant d'oublier l'empreinte
+    private async void TrustServer_Click(object? sender, RoutedEventArgs e)
+    {
+        var p = _vm.SelectedProfile;
+        if (p is null || !_vm.ServerChanged) return;
+        if (!await ConfirmDialog.AskAsync(this, Tr.T("TrustServer"), Tr.T("TrustServerConfirm")))
+            return;
+        await _vm.TrustServerAsync(p.Id);
     }
 
     // ---------------------------------------------------------------- commandes

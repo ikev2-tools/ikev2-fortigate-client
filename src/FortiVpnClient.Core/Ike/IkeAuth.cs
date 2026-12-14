@@ -18,7 +18,8 @@ public sealed record IkeAuthResult(
     bool ChildSaAccepted,   // le FortiGate a répondu avec un payload SA
     string? AssignedIp,     // IP interne attribuée (Config Mode)
     byte[] RawResponse,     // réponse brute IKE_AUTH (sert à l'étape EAP)
-    byte[]? ChildSpi = null); // SPI proposé dans ce IKE_AUTH : réutilisé au IKE_AUTH final
+    byte[]? ChildSpi = null,  // SPI proposé dans ce IKE_AUTH : réutilisé au IKE_AUTH final
+    byte[]? ResponderId = null); // payload IDr du FortiGate (couvert par son AUTH) : sert à son empreinte
 public static class IkeAuth
 {
     private const byte IdKeyId = 11;            // ID_KEY_ID
@@ -141,7 +142,7 @@ public static class IkeAuth
         var cp = inner.FirstOrDefault(p => p.Type == PayloadType.CP);
         string? assignedIp = cp.Body is not null ? ParseAssignedIp(cp.Body) : null;
 
-        return new IkeAuthResult(authVerified, eapRequired, childAccepted, assignedIp, raw, childSpi);
+        return new IkeAuthResult(authVerified, eapRequired, childAccepted, assignedIp, raw, childSpi, idR.Body);
     }
 
     // Payload CP : CFG_REQUEST avec INTERNAL_IP4_ADDRESS et INTERNAL_IP4_DNS

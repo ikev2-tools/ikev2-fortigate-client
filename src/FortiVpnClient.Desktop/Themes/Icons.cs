@@ -25,5 +25,8 @@ public static class Icons
     public static readonly Geometry ArrowDown = StreamGeometry.Parse("M12 5 L12 19 M6 13 L12 19 L18 13");
     public static readonly Geometry Clock = StreamGeometry.Parse("M12 3 A9 9 0 1 0 12 21 A9 9 0 1 0 12 3 M12 7 L12 12 L15 14");
     public static readonly Geometry Import = StreamGeometry.Parse("M12 3 L12 14 M8 10 L12 14 L16 10 M5 18 L5 20 L19 20 L19 18");
+    public static readonly Geometry Check = StreamGeometry.Parse("M5 12.5 L10 17 L19 7.5");
+    public static readonly Geometry ShieldSmall = StreamGeometry.Parse("M12 3 L19 6 L19 11 C19 16 16 19.5 12 21 C8 19.5 5 16 5 11 L5 6 Z");
+    public static readonly Geometry Dot =StreamGeometry.Parse("M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 Z");
     public static readonly Geometry Export = StreamGeometry.Parse("M12 15 L12 4 M8 8 L12 4 L16 8 M5 18 L5 20 L19 20 L19 18");
 }

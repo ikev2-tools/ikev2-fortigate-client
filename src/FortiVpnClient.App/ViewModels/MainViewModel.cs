@@ -25,6 +25,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     private readonly DispatcherTimer _timer;
     private Dictionary<Guid, IpcSessionStatus> _sessions = new();
     private Dictionary<Guid, string> _previousStates = new();
+    private Dictionary<Guid, int> _previousAlerts = new();   // alertes de sécurité au statut précédent (notification si elles augmentent)
     private bool _testRunning;
     private VpnProfile? _selectedProfile;
 
@@ -58,7 +59,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     // ---------------------------------------------------------------- état
 
-    public ObservableCollection<string> Log { get; } = new();
+    public ObservableCollection<FortiVpnClient.Core.Diagnostics.LogEntry> Log { get; } = new();
     public ObservableCollection<ProfileEntry> Profiles { get; } = new();
 
     public VpnProfile? SelectedProfile
@@ -109,11 +110,16 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     public bool ProblemIsError => !ServiceAvailable || Selected?.ProblemIsError == true;
 
+    // Connexion sélectionnée bloquée : ce n'est pas le FortiGate habituel (bouton « Faire confiance au nouveau serveur »)
+    public bool ServerChanged => ServiceAvailable && Selected?.ServerChanged == true;
+
     private void ApplyStatus(IpcStatus s)
     {
         var before = _previousStates;
+        var alertsBefore = _previousAlerts;
         _sessions = s.Sessions.ToDictionary(x => x.ProfileId);
         _previousStates = s.Sessions.ToDictionary(x => x.ProfileId, x => x.State);
+        _previousAlerts = s.Sessions.ToDictionary(x => x.ProfileId, x => x.SecurityAlerts);
         _testRunning = s.TestRunning;
         UpdateEntries();
         RaiseAll();
@@ -129,6 +135,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
                 Notify?.Invoke(Tr.T("NotifyLost"), $"{name} : {x.ProblemCause}", true);
             else if (was == "Connecting" && x.State == "Disconnected" && x.ProblemIsError && x.ProblemCause is not null)
                 Notify?.Invoke(Tr.T("NotifyFailed"), $"{name} : {x.ProblemCause}", true);
+
+            // Alerte d'attaque apparue depuis le statut précédent
+            if (x.SecurityAlerts > alertsBefore.GetValueOrDefault(x.ProfileId) && x.ProblemCause is not null)
+                Notify?.Invoke(Tr.T("NotifySecurity"), $"{name} : {x.ProblemCause}", true);
         }
     }
 
@@ -137,7 +147,10 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         foreach (var e in Profiles)
         {
-            e.State = _sessions.TryGetValue(e.Id, out var s) ? s.State : "Disconnected";
+            var s = _sessions.GetValueOrDefault(e.Id);
+            e.State = s?.State ?? "Disconnected";
+            e.ServerChanged = s?.ServerChanged == true;
+            e.SecurityAlerts = s?.SecurityAlerts ?? 0;
             e.NeedsSecrets = MissingParts(e.Profile).Any;
         }
     }
@@ -146,7 +159,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     {
         foreach (var n in new[] { nameof(Status), nameof(IsConnected), nameof(IsConnecting), nameof(IsTestRunning),
                      nameof(CanConnectSelected), nameof(CanTest), nameof(AnyActive), nameof(AnyConnected),
-                     nameof(Problem), nameof(ConnectedSince), nameof(ServiceAvailable) })
+                     nameof(Problem), nameof(ConnectedSince), nameof(ServiceAvailable), nameof(ServerChanged) })
             OnPropertyChanged(n);
     }
 
@@ -154,7 +167,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
 
     private void AppendLog(string line)
     {
-        Log.Insert(0, line);
+        Log.Insert(0, FortiVpnClient.Core.Diagnostics.LogEntry.Parse(line));
         while (Log.Count > MaxLogLines) Log.RemoveAt(Log.Count - 1);
     }
 
@@ -338,6 +351,17 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         Guid? target = id ?? _selectedProfile?.Id;
         if (target is null) return;
         if (!await _client.SendAsync(new IpcRequest { Command = IpcCommand.Disconnect, ProfileId = target }))
+            AddLog(Tr.T("ServiceUnreachableCmd"));
+    }
+
+    // L'utilisateur confirme que le FortiGate a légitimement changé : le service oublie l'empreinte enregistrée
+    // (la prochaine connexion réussie enregistrera le serveur joint). Même chemin que Disconnect : pipe vers le
+    // service, ou vers le moteur intégré en mode portable.
+    public async Task TrustServerAsync(Guid? id = null)
+    {
+        Guid? target = id ?? _selectedProfile?.Id;
+        if (target is null) return;
+        if (!await _client.SendAsync(new IpcRequest { Command = IpcCommand.TrustServer, ProfileId = target }))
             AddLog(Tr.T("ServiceUnreachableCmd"));
     }
 

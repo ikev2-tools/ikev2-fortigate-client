@@ -217,8 +217,125 @@
     <Style Selector="ListBox.clean ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
         <Setter Property="Background" Value="{DynamicResource RoseMist}"/>
     </Style>
+    <!-- Journal : une ligne = pastille colorée selon le type, heure, étiquette de connexion, message -->
+    <Style Selector="Border.logrow">
+        <Setter Property="CornerRadius" Value="8"/>
+        <Setter Property="Padding" Value="8,4"/>
+        <Setter Property="BorderThickness" Value="3,0,0,0"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.logrow.warning">
+        <Setter Property="Background" Value="{DynamicResource WarnBack}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource WarnBorder}"/>
+    </Style>
+    <Style Selector="Border.logrow.error, Border.logrow.security">
+        <Setter Property="Background" Value="{DynamicResource ErrorBack}"/>
+        <Setter Property="BorderBrush" Value="{DynamicResource ErrorBorder}"/>
+    </Style>
+    <Style Selector="Border.logrow Ellipse.badge">
+        <Setter Property="Fill" Value="{DynamicResource RoseMist}"/>
+    </Style>
+    <Style Selector="Border.logrow.success Ellipse.badge">
+        <Setter Property="Fill" Value="{DynamicResource StateOn}"/>
+    </Style>
+    <Style Selector="Border.logrow.warning Ellipse.badge">
+        <Setter Property="Fill" Value="{DynamicResource WarnBorder}"/>
+    </Style>
+    <Style Selector="Border.logrow.error Ellipse.badge, Border.logrow.security Ellipse.badge">
+        <Setter Property="Fill" Value="{DynamicResource ErrorBorder}"/>
+    </Style>
+    <Style Selector="Border.logrow.detail Ellipse.badge">
+        <Setter Property="Fill" Value="Transparent"/>
+    </Style>
+    <Style Selector="Border.logrow Path.glyph">
+        <Setter Property="IsVisible" Value="False"/>
+        <Setter Property="Stretch" Value="Uniform"/>
+        <Setter Property="Width" Value="7"/>
+        <Setter Property="Height" Value="7"/>
+        <Setter Property="Stroke" Value="White"/>
+        <Setter Property="StrokeThickness" Value="2.2"/>
+        <Setter Property="StrokeLineCap" Value="Round"/>
+        <Setter Property="StrokeJoin" Value="Round"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.logrow Path.glyph-info">
+        <Setter Property="Width" Value="5"/>
+        <Setter Property="Height" Value="5"/>
+        <Setter Property="Stroke" Value="{x:Null}"/>
+        <Setter Property="Fill" Value="{DynamicResource Rose}"/>
+    </Style>
+    <Style Selector="Border.logrow.info Path.glyph-info">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="Border.logrow.detail Path.glyph-info">
+        <Setter Property="IsVisible" Value="True"/>
+        <Setter Property="Width" Value="4"/>
+        <Setter Property="Height" Value="4"/>
+        <Setter Property="Fill" Value="{DynamicResource Disabled}"/>
+    </Style>
+    <Style Selector="Border.logrow.success Path.glyph-success">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="Border.logrow.error Path.glyph-error">
+        <Setter Property="IsVisible" Value="True"/>
+        <Setter Property="Width" Value="6"/>
+        <Setter Property="Height" Value="6"/>
+    </Style>
+    <!-- Alerte de sécurité : bouclier (sinon identique à une erreur) -->
+    <Style Selector="Border.logrow.security Path.glyph-security">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="Border.logrow TextBlock.glyph-warning">
+        <Setter Property="IsVisible" Value="False"/>
+        <Setter Property="Foreground" Value="White"/>
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="FontSize" Value="9.5"/>
+        <Setter Property="HorizontalAlignment" Value="Center"/>
+        <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Border.logrow.warning TextBlock.glyph-warning">
+        <Setter Property="IsVisible" Value="True"/>
+    </Style>
+    <Style Selector="Border.logrow TextBlock.logtime">
+        <Setter Property="FontFamily" Value="Cascadia Mono, DejaVu Sans Mono, Ubuntu Mono, Liberation Mono, monospace"/>
+        <Setter Property="FontSize" Value="11.5"/>
+        <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+        <Setter Property="Margin" Value="0,2,10,0"/>
+        <Setter Property="VerticalAlignment" Value="Top"/>
+    </Style>
+    <Style Selector="Border.logrow.detail TextBlock.logtime">
+        <Setter Property="Opacity" Value="0"/>
+    </Style>
+    <Style Selector="Border.logrow Border.chip">
+        <Setter Property="CornerRadius" Value="5"/>
+        <Setter Property="Padding" Value="6,0,6,1"/>
+        <Setter Property="Margin" Value="0,2,8,0"/>
+        <Setter Property="VerticalAlignment" Value="Top"/>
+        <Setter Property="Background" Value="{DynamicResource RoseMist}"/>
+    </Style>
+    <Style Selector="Border.logrow Border.chip > TextBlock">
+        <Setter Property="FontSize" Value="10.5"/>
+        <Setter Property="FontWeight" Value="SemiBold"/>
+        <Setter Property="Foreground" Value="{DynamicResource RoseDeep}"/>
+    </Style>
+    <Style Selector="Border.logrow TextBlock.logmsg">
+        <Setter Property="TextWrapping" Value="Wrap"/>
+        <Setter Property="FontSize" Value="12.5"/>
+        <Setter Property="Margin" Value="0,2,0,0"/>
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+    </Style>
+    <Style Selector="Border.logrow.success TextBlock.logmsg, Border.logrow.error TextBlock.logmsg, Border.logrow.security TextBlock.logmsg">
+        <Setter Property="FontWeight" Value="SemiBold"/>
+    </Style>
+    <Style Selector="Border.logrow.detail TextBlock.logmsg">
+        <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+        <Setter Property="FontSize" Value="11.5"/>
+    </Style>
+
     <Style Selector="ListBox.log ListBoxItem">
-        <Setter Property="Padding" Value="4,2"/>
+        <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+        <Setter Property="Padding" Value="0,1"/>
         <Setter Property="Margin" Value="0"/>
         <Setter Property="MinHeight" Value="0"/>
         <Setter Property="CornerRadius" Value="6"/>

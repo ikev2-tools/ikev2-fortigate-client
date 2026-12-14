@@ -3,6 +3,7 @@ using System.Text;
 using FortiVpnClient.Core.Diagnostics;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
+using FortiVpnClient.Core.Security;
 using FortiVpnClient.Core.Session;
 
 namespace FortiVpnClient.Cli;
@@ -54,6 +55,7 @@ public static class Program
                 "export" => Transfer.Export(args),
                 "import" => Transfer.Import(args),
                 "daemon" => await Daemon.RunAsync(),   // service fortivpnd (systemd), pour l'application graphique
+                "trust" => Trust(Require(target)),
                 "status" => Connection.PrintStatus(),
                 "test-tun" => await TestTunAsync(),
                 _ => UnknownCommand(command)
@@ -117,6 +119,19 @@ public static class Program
         return 0;
     }
 
+    // « fortivpn trust <nom> » : le FortiGate a légitimement changé (nouvelle adresse, remplacement).
+    // L'empreinte enregistrée est oubliée ; la prochaine connexion réussie enregistrera le serveur joint.
+    private static int Trust(string nameOrId)
+    {
+        var p = Find(nameOrId);
+        if (ServerPinStore.Machine.Forget(p.Id))
+            Console.WriteLine(Loc.T($"Empreinte du FortiGate oubliée pour « {p.Name} » : la prochaine connexion réussie enregistrera le serveur joint.",
+                                    $"FortiGate fingerprint forgotten for \"{p.Name}\": the next successful connection will save the server reached."));
+        else
+            Console.WriteLine(Loc.T($"Aucune empreinte enregistrée pour « {p.Name} ».", $"No fingerprint stored for \"{p.Name}\"."));
+        return 0;
+    }
+
     private static async Task<int> TestTunAsync()
     {
         Console.WriteLine(Loc.T($"Test local de l'interface (20 s) : lance « ping {TunTest.PingTarget} » dans un autre terminal.",
@@ -147,6 +162,7 @@ fortivpn : client VPN IKEv2 pour FortiGate (PSK + identifiant/mot de passe)
   sudo fortivpn disconnect <nom>    déconnecte une connexion (--all : toutes)
   sudo fortivpn export <nom> <f>    exporte une connexion (avec ses secrets) dans un fichier chiffré .fvpn
   sudo fortivpn import <fichier>    importe un fichier .fvpn (demande son mot de passe)
+  sudo fortivpn trust <nom>         fait confiance au FortiGate s'il a légitimement changé
   sudo fortivpn status              état des connexions actives
   sudo fortivpn test-tun            test local de l'interface réseau (aucun échange avec le FortiGate)
 
@@ -166,6 +182,7 @@ fortivpn: IKEv2 VPN client for FortiGate (PSK + username/password)
   sudo fortivpn disconnect <name>   disconnect a connection (--all: all of them)
   sudo fortivpn export <name> <f>   export a connection (with its secrets) to an encrypted .fvpn file
   sudo fortivpn import <file>       import a .fvpn file (asks for its password)
+  sudo fortivpn trust <name>        trust the FortiGate after a legitimate change
   sudo fortivpn status              state of active connections
   sudo fortivpn test-tun            local network interface test (no FortiGate traffic)
 

@@ -108,7 +108,9 @@ public sealed class VpnHost
                     ProblemStage = p?.StageLabel,
                     ProblemCause = p?.Cause,
                     ProblemAdvice = p?.Advice,
-                    ProblemIsError = s.LastProblemIsError
+                    ProblemIsError = s.LastProblemIsError,
+                    ServerChanged = s.ServerIdentityChanged,
+                    SecurityAlerts = s.SecurityAlerts
                 };
             })
             .ToList()
@@ -292,6 +294,11 @@ public sealed class VpnHost
             case IpcCommand.DeleteProfile when _managesProfiles && r.ProfileId is { } delId:
                 r.Wipe();
                 await DeleteProfileAsync(c, r.RequestId, delId);
+                break;
+
+            case IpcCommand.TrustServer when r.ProfileId is { } trustId:
+                r.Wipe();
+                TrustServer(trustId);
                 break;
 
             default:
@@ -503,6 +510,21 @@ public sealed class VpnHost
         if (imported > 0) await BroadcastProfilesAsync();
     }
 
+    // L'utilisateur confirme que le FortiGate a légitimement changé (nouvelle adresse, remplacement)
+    private void TrustServer(Guid id)
+    {
+        try
+        {
+            SessionFor(id).TrustNewServer(id);
+            Log(Loc.T("🔒 Empreinte du FortiGate oubliée : la prochaine connexion réussie enregistrera le nouveau serveur",
+                      "🔒 FortiGate fingerprint forgotten: the next successful connection will save the new server"));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log(Loc.T($"⚠ Empreinte du FortiGate impossible à oublier : {ex.Message}", $"⚠ Cannot forget the FortiGate fingerprint: {ex.Message}"));
+        }
+    }
+
     private async Task DeleteProfileAsync(Client c, Guid? requestId, Guid id)
     {
         List<string>? errors = null;
@@ -514,6 +536,7 @@ public sealed class VpnHost
             {
                 ProfileStore.Delete(id);
                 _sessions.TryRemove(id, out _);
+                try { Security.ServerPinStore.Machine.Forget(id); } catch (Exception) { }   // empreinte orpheline
             }
             catch (Exception ex) { errors = new() { ex.Message }; }
         }

@@ -305,6 +305,16 @@
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="ProblemTitle" FontWeight="SemiBold" TextWrapping="Wrap"/>
                         <TextBlock x:Name="ProblemAdvice" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource InkSoft}"/>
+                        <!-- FortiGate différent de celui enregistré : l'utilisateur peut confirmer un changement légitime -->
+                        <Button x:Name="TrustServerButton" Style="{StaticResource SecondaryButton}" Click="TrustServer_Click"
+                                HorizontalAlignment="Left" Margin="0,10,0,0" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Style="{StaticResource Icon}" Text="&#xEA18;" FontSize="12" Margin="0,0,6,0"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                                <TextBlock Text="{Binding [TrustServer], Source={x:Static loc:Tr.I}}"
+                                           Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -333,11 +343,105 @@
                         </StackPanel>
                     </Grid>
                     <ListBox x:Name="LogList" Style="{StaticResource CleanList}"
-                             FontFamily="Cascadia Mono, Consolas" FontSize="12" Foreground="{DynamicResource Ink}"
-                             ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                             FontSize="12.5" Foreground="{DynamicResource Ink}"
+                             HorizontalContentAlignment="Stretch"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <!-- Une ligne du journal : pastille (type), heure, étiquette de connexion, message -->
+                        <ListBox.ItemTemplate>
+                            <DataTemplate>
+                                <Border x:Name="Row" CornerRadius="8" Padding="8,4" Background="Transparent"
+                                        BorderThickness="3,0,0,0" BorderBrush="Transparent">
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+
+                                        <!-- Pastille -->
+                                        <Grid Width="14" Height="14" VerticalAlignment="Top" Margin="0,2,9,0">
+                                            <Ellipse x:Name="Badge" Fill="{DynamicResource RoseMist}"/>
+                                            <Ellipse x:Name="InfoDot" Width="5" Height="5" Fill="{DynamicResource Rose}"/>
+                                            <TextBlock x:Name="Glyph" FontFamily="{StaticResource IconFont}" FontSize="7.5"
+                                                       Foreground="White" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                       Visibility="Collapsed"/>
+                                        </Grid>
+
+                                        <!-- Heure -->
+                                        <TextBlock x:Name="TimeText" Grid.Column="1" Text="{Binding Time}"
+                                                   FontFamily="Cascadia Mono, Consolas" FontSize="11.5"
+                                                   Foreground="{DynamicResource InkSoft}" Margin="0,2,10,0" VerticalAlignment="Top"/>
+
+                                        <!-- Connexion -->
+                                        <Border x:Name="Chip" Grid.Column="2" CornerRadius="5" Padding="6,0,6,1" Margin="0,2,8,0"
+                                                VerticalAlignment="Top" Background="{DynamicResource RoseMist}">
+                                            <TextBlock Text="{Binding Profile}" FontSize="10.5" FontWeight="SemiBold"
+                                                       Foreground="{DynamicResource RoseDeep}"/>
+                                        </Border>
+
+                                        <!-- Message -->
+                                        <TextBlock x:Name="Msg" Grid.Column="3" Text="{Binding Message}" TextWrapping="Wrap"
+                                                   Margin="0,2,0,0" Foreground="{DynamicResource Ink}"/>
+                                    </Grid>
+                                </Border>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding HasProfile}" Value="False">
+                                        <Setter TargetName="Chip" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsSuccess}" Value="True">
+                                        <Setter TargetName="Badge" Property="Fill" Value="{DynamicResource StateOn}"/>
+                                        <Setter TargetName="InfoDot" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="Glyph" Property="Text" Value="&#xE73E;"/>
+                                        <Setter TargetName="Msg" Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsWarning}" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource WarnBack}"/>
+                                        <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource WarnBorder}"/>
+                                        <Setter TargetName="Badge" Property="Fill" Value="{DynamicResource WarnBorder}"/>
+                                        <Setter TargetName="InfoDot" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="Glyph" Property="FontFamily" Value="Segoe UI"/>
+                                        <Setter TargetName="Glyph" Property="FontWeight" Value="Bold"/>
+                                        <Setter TargetName="Glyph" Property="FontSize" Value="9.5"/>
+                                        <Setter TargetName="Glyph" Property="Text" Value="!"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsError}" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource ErrorBack}"/>
+                                        <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ErrorBorder}"/>
+                                        <Setter TargetName="Badge" Property="Fill" Value="{DynamicResource ErrorBorder}"/>
+                                        <Setter TargetName="InfoDot" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="Glyph" Property="Text" Value="&#xE711;"/>
+                                        <Setter TargetName="Msg" Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <!-- Alerte de sécurité : comme une erreur, avec un bouclier -->
+                                    <DataTrigger Binding="{Binding IsSecurity}" Value="True">
+                                        <Setter TargetName="Row" Property="Background" Value="{DynamicResource ErrorBack}"/>
+                                        <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource ErrorBorder}"/>
+                                        <Setter TargetName="Badge" Property="Fill" Value="{DynamicResource ErrorBorder}"/>
+                                        <Setter TargetName="InfoDot" Property="Visibility" Value="Collapsed"/>
+                                        <Setter TargetName="Glyph" Property="Visibility" Value="Visible"/>
+                                        <Setter TargetName="Glyph" Property="Text" Value="&#xEA18;"/>
+                                        <Setter TargetName="Msg" Property="FontWeight" Value="SemiBold"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding IsDetail}" Value="True">
+                                        <Setter TargetName="Badge" Property="Fill" Value="Transparent"/>
+                                        <Setter TargetName="InfoDot" Property="Fill" Value="{DynamicResource Disabled}"/>
+                                        <Setter TargetName="InfoDot" Property="Width" Value="4"/>
+                                        <Setter TargetName="InfoDot" Property="Height" Value="4"/>
+                                        <Setter TargetName="TimeText" Property="Visibility" Value="Hidden"/>
+                                        <Setter TargetName="Msg" Property="Foreground" Value="{DynamicResource InkSoft}"/>
+                                        <Setter TargetName="Msg" Property="FontSize" Value="11.5"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
+                            </DataTemplate>
+                        </ListBox.ItemTemplate>
                         <ListBox.ItemContainerStyle>
                             <Style TargetType="ListBoxItem">
-                                <Setter Property="Padding" Value="4,2"/>
+                                <Setter Property="Padding" Value="0,1"/>
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
                                 <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
                                 <Setter Property="Template">
                                     <Setter.Value>

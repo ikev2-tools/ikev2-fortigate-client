@@ -93,7 +93,7 @@ public static class IpcProtocol
 // Sous Windows, l'application garde les connexions dans le coffre de l'utilisateur et envoie les secrets.
 // ExportProfile / ImportBundle : service Linux seulement (export/import du format maison .fvpn, qui
 // contient les secrets — gardés par le service). Sous Windows l'application s'en charge elle-même.
-public enum IpcCommand { Status, Connect, Disconnect, DisconnectAll, TestIke, TestTun, ListProfiles, SaveProfile, DeleteProfile, ImportProfile, ExportProfile, ImportBundle }
+public enum IpcCommand { Status, Connect, Disconnect, DisconnectAll, TestIke, TestTun, ListProfiles, SaveProfile, DeleteProfile, ImportProfile, ExportProfile, ImportBundle, TrustServer }
 
 // Application -> service
 public sealed class IpcRequest
@@ -160,4 +160,6 @@ public sealed class IpcSessionStatus
     public string? ProblemCause { get; set; }
     public string? ProblemAdvice { get; set; }
     public bool ProblemIsError { get; set; }
+    public bool ServerChanged { get; set; }       // bloquée : ce n'est pas le FortiGate habituel (« Faire confiance » possible)
+    public int SecurityAlerts { get; set; }       // alertes d'attaque depuis le début de la connexion
 }

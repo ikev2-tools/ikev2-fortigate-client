@@ -3,6 +3,7 @@
         xmlns:l="using:FortiVpnClient.Desktop.Localization"
         xmlns:t="using:FortiVpnClient.Desktop.Themes"
         xmlns:vm="using:FortiVpnClient.App.ViewModels"
+        xmlns:d="using:FortiVpnClient.Core.Diagnostics"
         x:Class="FortiVpnClient.Desktop.Views.MainWindow"
         Title="FortiVpnClient" Width="1000" Height="660" MinWidth="820" MinHeight="540"
         WindowStartupLocation="CenterScreen" Icon="/Assets/FortiVpnClient.png"
@@ -201,6 +202,14 @@
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="ProblemTitle" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
                         <TextBlock x:Name="ProblemAdvice" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource InkSoft}"/>
+                        <!-- FortiGate différent de celui enregistré : l'utilisateur peut confirmer un changement légitime -->
+                        <Button x:Name="TrustServerButton" Classes="secondary" Click="TrustServer_Click"
+                                HorizontalAlignment="Left" Margin="0,10,0,0" IsVisible="False">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <Path Classes="icon" Data="{x:Static t:Icons.Shield}" Width="12" Height="12"/>
+                                <TextBlock l:L.Key="TrustServer"/>
+                            </StackPanel>
+                        </Button>
                     </StackPanel>
                 </Grid>
             </Border>
@@ -237,11 +246,30 @@
                             </Button>
                         </StackPanel>
                     </Grid>
-                    <ListBox x:Name="LogList" Classes="clean log" ScrollViewer.HorizontalScrollBarVisibility="Auto">
+                    <ListBox x:Name="LogList" Classes="clean log" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
+                        <!-- Une ligne du journal : pastille (type), heure, étiquette de connexion, message -->
                         <ListBox.ItemTemplate>
-                            <DataTemplate x:DataType="x:String">
-                                <TextBlock Text="{Binding}" FontFamily="Cascadia Mono, DejaVu Sans Mono, Ubuntu Mono, Liberation Mono, monospace"
-                                           FontSize="12" Foreground="{DynamicResource Ink}"/>
+                            <DataTemplate x:DataType="d:LogEntry">
+                                <Border Classes="logrow"
+                                        Classes.success="{Binding IsSuccess}" Classes.warning="{Binding IsWarning}"
+                                        Classes.error="{Binding IsError}" Classes.detail="{Binding IsDetail}"
+                                        Classes.info="{Binding IsInfo}" Classes.security="{Binding IsSecurity}">
+                                    <Grid ColumnDefinitions="Auto,Auto,Auto,*">
+                                        <Panel Classes="badge" Width="14" Height="14" VerticalAlignment="Top" Margin="0,2,9,0">
+                                            <Ellipse Classes="badge"/>
+                                            <Path Classes="glyph glyph-info" Data="{x:Static t:Icons.Dot}"/>
+                                            <Path Classes="glyph glyph-success" Data="{x:Static t:Icons.Check}"/>
+                                            <Path Classes="glyph glyph-error" Data="{x:Static t:Icons.Close}"/>
+                                            <Path Classes="glyph glyph-security" Data="{x:Static t:Icons.ShieldSmall}"/>
+                                            <TextBlock Classes="glyph-warning" Text="!"/>
+                                        </Panel>
+                                        <TextBlock Grid.Column="1" Classes="logtime" Text="{Binding Time}"/>
+                                        <Border Grid.Column="2" Classes="chip" IsVisible="{Binding HasProfile}">
+                                            <TextBlock Text="{Binding Profile}"/>
+                                        </Border>
+                                        <TextBlock Grid.Column="3" Classes="logmsg" Text="{Binding Message}"/>
+                                    </Grid>
+                                </Border>
                             </DataTemplate>
                         </ListBox.ItemTemplate>
                     </ListBox>

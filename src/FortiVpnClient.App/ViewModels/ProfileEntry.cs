@@ -47,6 +47,32 @@ public sealed class ProfileEntry : INotifyPropertyChanged
         }
     }
 
+    private bool _serverChanged;
+    // true : connexion bloquée, ce n'est pas le FortiGate habituel (« Faire confiance au nouveau serveur » possible)
+    public bool ServerChanged
+    {
+        get => _serverChanged;
+        set
+        {
+            if (_serverChanged == value) return;
+            _serverChanged = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(ServerChanged)));
+        }
+    }
+
+    private int _securityAlerts;
+    // Alertes d'attaque depuis le début de la connexion
+    public int SecurityAlerts
+    {
+        get => _securityAlerts;
+        set
+        {
+            if (_securityAlerts == value) return;
+            _securityAlerts = value;
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(SecurityAlerts)));
+        }
+    }
+
     public override string ToString() => Name;
 
     public event PropertyChangedEventHandler? PropertyChanged;

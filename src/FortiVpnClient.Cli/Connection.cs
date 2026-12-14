@@ -62,6 +62,10 @@ internal static class Connection
         if (session.State != VpnState.Connected)
         {
             LinuxRuntimeState.Delete(profile.Id);
+            // FortiGate différent de celui enregistré : indiquer comment confirmer un changement légitime
+            if (session.ServerIdentityChanged)
+                Log(Loc.T($"Si le changement est légitime : sudo fortivpn trust {profile.Name}",
+                          $"If the change is legitimate: sudo fortivpn trust {profile.Name}"));
             var stage = session.LastProblem?.Stage;
             return stage is ConnectStage.Profile or ConnectStage.PskAuth or ConnectStage.UserAuth
                 ? ExitPermanent : ExitConnectFailed;

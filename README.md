@@ -15,6 +15,9 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 - **Several simultaneous connections**, with route-conflict detection
 - **Import FortiClient** `.conf` exports, and **export/import** connections as encrypted `.fvpn` files (AES-256-GCM, PBKDF2-SHA256 600 000 iterations)
 - Secrets never stored in clear text: Windows Credential Manager, or a root-only vault on Linux
+- **Rogue-gateway protection**: the FortiGate's fingerprint (address + signed identity) is remembered after the first successful connection; if it changes, the connection is blocked *before* any password-derived data is sent
+- **Attack alerts**: bursts of tampered, replayed or forged packets raise a security alert and a desktop notification
+- Visual connection journal (colour-coded success / warning / error / security lines)
 - Clear diagnostics explaining *why* a connection failed and what to do
 - French and English interface, light / dark themes
 
@@ -63,6 +66,7 @@ packaging/, tools/Packager   Linux packages (.deb, Arch)
 - Secrets (PSK, password) never appear in logs, and are wiped from memory after use.
 - On Linux the GUI never sees secrets: the root daemon owns the vault and talks to the GUI over a Unix socket restricted to a dedicated group.
 - `.fvpn` exports contain secrets, encrypted with the passphrase you choose: keep that passphrase strong.
+- The PSK is shared by every user of a FortiGate dial-up tunnel, so anyone who knows it could impersonate the gateway. The client therefore pins the gateway (trust on first use): the fingerprint is only stored after a full connection in which the gateway also proved knowledge of your password (MSCHAPv2 + final AUTH), and a mismatch stops the connection before the MSCHAPv2 exchange. Fingerprints are stored on the engine side (`%ProgramData%\FortiVpnClient`, admins only; `/etc/fortivpnclient`, root only). Limit: a gateway holding the PSK and reachable at the *same* address with the *same* identity cannot be told apart. After a legitimate change, use "Trust the new server" (or `sudo fortivpn trust <name>`).
 
 Found a vulnerability? Please open a private security advisory on GitHub rather than a public issue.
 
@@ -77,6 +81,8 @@ Found a vulnerability? Please open a private security advisory on GitHub rather 
 **FortiVpnClient** est un client VPN **IKEv2 pour FortiGate**, libre et gratuit, pour **Windows et Linux**. Il se connecte à un tunnel IPsec « dial-up » d'un FortiGate avec une clé pré-partagée (PSK) et un identifiant/mot de passe (EAP-MSCHAPv2), sans FortiClient.
 
 **Fonctions** : IKEv2 (AES-256, SHA-256, DH 20), traversée de NAT et encapsulation TCP (« IPsec over TCP »), split tunnel, DNS du VPN, reconnexion automatique, plusieurs connexions simultanées, import des exports FortiClient (`.conf`), export/import chiffré au format `.fvpn`, secrets jamais stockés en clair, diagnostics compréhensibles, interface en français et en anglais.
+
+**Sécurité** : l'empreinte du FortiGate est mémorisée après la première connexion réussie. S'il change (faux FortiGate, faux Wi-Fi, DNS piégé), la connexion est bloquée **avant** l'envoi du mot de passe. Les paquets falsifiés, rejoués ou usurpés déclenchent une alerte et une notification. Journal visuel en couleurs.
 
 **Côté FortiGate**, la Phase 1 doit être en IKEv2, PSK + EAP, avec AES-256 / SHA-256 / groupe DH 20.
 

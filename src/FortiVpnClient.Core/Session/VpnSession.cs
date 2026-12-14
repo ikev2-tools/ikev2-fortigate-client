@@ -9,6 +9,7 @@ using FortiVpnClient.Core.Esp;
 using FortiVpnClient.Core.Ike;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
+using FortiVpnClient.Core.Security;
 using FortiVpnClient.Core.Tunnel;
 
 
@@ -197,6 +198,7 @@ public sealed class VpnSession
             ProfileName = profile.Name;
             ProfileId = profile.Id;
             LastProblem = null;
+            ServerIdentityChanged = false;
             _abortRequested = false;
             _idle = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         }
@@ -256,6 +258,11 @@ public sealed class VpnSession
                 throw new DiagnosisException(stage, Loc.T("le FortiGate ne demande pas d'identifiant ni de mot de passe (EAP)", "the FortiGate does not ask for a username and password (EAP)"),
                     Loc.T("Ce client attend une Phase 1 « PSK + EAP » (XAuth / EAP activé) : configuration du FortiGate inattendue.", "This client expects a \"PSK + EAP\" Phase 1 (EAP enabled): unexpected FortiGate configuration."));
 
+            // Empreinte du FortiGate, vérifiée AVANT l'échange MSCHAPv2 (dérivé du mot de passe)
+            var observedPin = new ServerPin(profile.Server, channel.Peer.ToString(),
+                ServerPinStore.DescribeIdentity(auth.ResponderId), DateTime.UtcNow);
+            var pinCheck = CheckServerPin(profile.Id, observedPin, stage);
+
             Step(ConnectStage.UserAuth);
             _login = await IkeLogin.RunAsync(channel, _saInit, _keys, auth.RawResponse,
                 nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi);
@@ -267,6 +274,11 @@ public sealed class VpnSession
             if (!_login.ChildSaAccepted || _login.ChildSaBody is null || _login.AssignedIp is null)
                 throw new DiagnosisException(stage, Loc.T($"tunnel refusé : {_login.Status}", $"tunnel refused: {_login.Status}"),
                     Loc.T("Réessaie. Si ça se répète, envoie le journal.", "Try again. If it happens again, send the log."));
+
+            // Le FortiGate a prouvé qu'il connaît aussi le mot de passe : il peut devenir le serveur de référence
+            if (pinCheck == PinCheck.NoPin) SaveServerPin(profile.Id, observedPin);
+            else if (pinCheck == PinCheck.Match)
+                _log(Loc.T("✔ Identité du FortiGate vérifiée : même serveur que d'habitude", "✔ FortiGate identity verified: same server as usual"));
 
             _child = IkeChildSa.Derive(_keys, nonceI, parsed.ResponderNonce, _login.ChildSaBody, _login.ChildSpi);
             _esp = new EspSession(_child);
@@ -661,12 +673,16 @@ public sealed class VpnSession
                 Recovered(Loc.T("le trafic circule de nouveau dans les deux sens", "traffic flows both ways again"));
             }
 
-            // Rejets ESP en hausse rapide
-            int rejects = esp.RejectedIcv + esp.RejectedSpi + esp.RejectedReplay + esp.RejectedFormat + esp.RejectedPadding;
+            // Signes d'attaque : paquets falsifiés, rejoués, messages IKE usurpés
+            var attack = _attacks.Evaluate(esp.RejectedIcv, esp.RejectedReplay, Volatile.Read(ref _badIkeMessages), now);
+            if (attack is not null) SecurityAlert(attack);
+
+            // Rejets ESP de désynchronisation (SPI, format) en hausse rapide
+            int rejects = esp.RejectedSpi + esp.RejectedFormat + esp.RejectedPadding;
             if (rejects - lastRejects >= 10 && !rejectWarned)
             {
                 rejectWarned = true;
-                Warn(Loc.T($"{rejects - lastRejects} paquets reçus rejetés en 5 s (ICV {esp.RejectedIcv}, SPI {esp.RejectedSpi}, rejeu {esp.RejectedReplay})", $"{rejects - lastRejects} received packets rejected in 5 s (ICV {esp.RejectedIcv}, SPI {esp.RejectedSpi}, replay {esp.RejectedReplay})"),
+                Warn(Loc.T($"{rejects - lastRejects} paquets reçus rejetés en 5 s (SPI {esp.RejectedSpi}, format {esp.RejectedFormat + esp.RejectedPadding})", $"{rejects - lastRejects} received packets rejected in 5 s (SPI {esp.RejectedSpi}, format {esp.RejectedFormat + esp.RejectedPadding})"),
                     Loc.T("La session est peut-être désynchronisée avec le FortiGate : déconnecte-toi et reconnecte-toi.", "The session may be out of sync with the FortiGate: disconnect and reconnect."));
             }
             lastRejects = rejects;
@@ -708,6 +724,101 @@ public sealed class VpnSession
         _log($"⚠ {cause}.");
         _log(Loc.T($"   À faire : {advice}", $"   To do: {advice}"));
         ReportProblem(new Diagnosis(ConnectStage.Session, cause, advice), isError: false);
+    }
+
+    // ---------------------------------------------------------------- sécurité
+
+    // Empreintes des FortiGate connus (remplaçable pour les tests)
+    public ServerPinStore Pins { get; init; } = ServerPinStore.Machine;
+
+    // La dernière connexion a été bloquée parce que le FortiGate n'est plus celui d'habitude
+    public bool ServerIdentityChanged { get; private set; }
+
+    // « Faire confiance au nouveau serveur » : oublie l'empreinte ; la prochaine connexion réussie enregistrera
+    // le serveur joint. Renvoie false si aucune empreinte n'était connue.
+    public bool TrustNewServer(Guid profileId)
+    {
+        bool forgotten = Pins.Forget(profileId);
+        if (ServerIdentityChanged)
+        {
+            ServerIdentityChanged = false;
+            LastProblem = null;
+            StateChanged?.Invoke();
+        }
+        return forgotten;
+    }
+
+    // Nombre d'alertes d'attaque depuis le début de la connexion (l'interface notifie à chaque hausse)
+    public int SecurityAlerts => _attacks.AlertCount;
+
+    private AttackDetector _attacks = new();
+    private bool _pinsUnavailable;
+
+    private PinCheck CheckServerPin(Guid profileId, ServerPin observed, ConnectStage stage)
+    {
+        PinCheck result;
+        ServerPin? known;
+        try
+        {
+            (result, known) = Pins.Check(profileId, observed);
+            _pinsUnavailable = false;
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            // Empreintes illisibles (droits) : on n'empêche pas la connexion, mais on le dit
+            _pinsUnavailable = true;
+            _log(Loc.T($"⚠ Empreinte du FortiGate non vérifiable : {ex.Message}", $"⚠ FortiGate fingerprint cannot be checked: {ex.Message}"));
+            return PinCheck.NoPin;
+        }
+        if (result != PinCheck.Changed) return result;
+
+        ServerIdentityChanged = true;
+        bool addressChanged = known!.Address != observed.Address, identityChanged = known.Identity != observed.Identity;
+        string what = (addressChanged, identityChanged) switch
+        {
+            (true, true) => Loc.T("son adresse et son identité ont changé", "its address and identity changed"),
+            (true, false) => Loc.T("son adresse a changé", "its address changed"),
+            _ => Loc.T("l'identité qu'il annonce a changé", "the identity it announces changed")
+        };
+        _log(Loc.T($"🛡 Ce n'est pas le FortiGate habituel ({what}) : connexion bloquée avant l'envoi du mot de passe",
+                   $"🛡 This is not the usual FortiGate ({what}): connection blocked before sending the password"));
+        throw new DiagnosisException(stage,
+            Loc.T($"ce n'est peut-être pas ton FortiGate : {what} depuis la première connexion du {known.FirstSeenUtc.ToLocalTime():dd/MM/yyyy}",
+                  $"this may not be your FortiGate: {what} since the first connection on {known.FirstSeenUtc.ToLocalTime():yyyy-MM-dd}"),
+            Loc.T("Ton mot de passe n'a pas été envoyé. Sur un Wi-Fi public, d'hôtel ou inconnu, c'est peut-être une interception : ne continue pas. " +
+                  "Si l'administrateur a changé le FortiGate ou son adresse, clique sur « Faire confiance au nouveau serveur ».",
+                  "Your password was not sent. On a public, hotel or unknown Wi-Fi this may be an interception: do not continue. " +
+                  "If the administrator changed the FortiGate or its address, click \"Trust the new server\"."));
+    }
+
+    private void SaveServerPin(Guid profileId, ServerPin observed)
+    {
+        if (_pinsUnavailable) return;
+        try
+        {
+            Pins.Save(profileId, observed);
+            _log(Loc.T("🔒 Empreinte du FortiGate enregistrée : elle sera vérifiée à chaque connexion",
+                       "🔒 FortiGate fingerprint saved: it will be checked on every connection"));
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
+        {
+            _log(Loc.T($"⚠ Empreinte du FortiGate non enregistrée : {ex.Message}", $"⚠ FortiGate fingerprint not saved: {ex.Message}"));
+        }
+    }
+
+    private void SecurityAlert(AttackDetector.Alert a)
+    {
+        string cause = Loc.T(
+            $"tentative d'interception ou de falsification détectée : {a.Tampered} paquet(s) falsifié(s), {a.Replayed} rejoué(s), {a.ForgedIke} message(s) de contrôle usurpé(s) en quelques secondes",
+            $"interception or tampering attempt detected: {a.Tampered} tampered packet(s), {a.Replayed} replayed, {a.ForgedIke} forged control message(s) within seconds");
+        string advice = Loc.T(
+            "Tous ces paquets ont été rejetés : le chiffrement tient et rien n'a été accepté. Quelqu'un sur le réseau où tu es s'en prend peut-être au VPN : " +
+            "évite ce réseau (Wi-Fi public, hôtel) et préviens l'administrateur si ça se répète.",
+            "All these packets were rejected: encryption holds and nothing was accepted. Someone on your current network may be targeting the VPN: " +
+            "avoid this network (public or hotel Wi-Fi) and tell the administrator if it happens again.");
+        _log($"🛡 {cause}.");
+        _log(Loc.T($"   À faire : {advice}", $"   To do: {advice}"));
+        ReportProblem(new Diagnosis(ConnectStage.Session, cause, advice), isError: true);
     }
 
     private void Recovered(string message)
@@ -827,6 +938,7 @@ public sealed class VpnSession
         Interlocked.Exchange(ref _filteredIn, 0);
         _badIkeMessages = 0;
         _dpdAnswered = 0;
+        _attacks = new AttackDetector();
     }
 
 }

@@ -170,6 +170,12 @@ public sealed class Tr : INotifyPropertyChanged
         ["NotifyConnectedText"] = ("Tunnel actif vers « {0} ».", "Tunnel active to \"{0}\"."),
         ["NotifyLost"] = ("Connexion coupée", "Connection lost"),
         ["NotifyFailed"] = ("Échec de connexion", "Connection failed"),
+        ["NotifySecurity"] = ("Alerte de sécurité", "Security alert"),
+
+        // FortiGate différent de celui enregistré (connexion bloquée)
+        ["TrustServer"] = ("Faire confiance au nouveau serveur", "Trust the new server"),
+        ["TrustServerConfirm"] = ("Ne confirme que si l'administrateur a changé le FortiGate ou son adresse. Sur un Wi-Fi public ou inconnu, ce changement peut être une tentative d'interception. Faire confiance au nouveau serveur ?",
+                                  "Only confirm if the administrator changed the FortiGate or its address. On a public or unknown Wi-Fi, this change may be an interception attempt. Trust the new server?"),
         ["PortableElevation"] = ("En version portable, l'application a besoin des droits administrateur pour créer la connexion VPN.\n\nPour ne plus avoir cette demande à chaque lancement, installe l'application avec install.ps1.",
                                  "In the portable version, the application needs administrator rights to create the VPN connection.\n\nTo stop being asked at every launch, install the application with install.ps1."),
         ["Error"] = ("Erreur", "Error"),
