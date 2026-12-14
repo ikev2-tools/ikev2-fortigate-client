@@ -82,6 +82,27 @@ public sealed class Tr : INotifyPropertyChanged
         ["ThemeLight"] = ("Clair", "Light"),
         ["Language"] = ("Langue", "Language"),
 
+        // À propos et mises à jour
+        ["About"] = ("À propos", "About"),
+        ["AboutTip"] = ("Version, licence et mises à jour", "Version, license and updates"),
+        ["AboutDescription"] = ("Client VPN IKEv2 open source pour FortiGate (Windows et Linux).", "Open-source IKEv2 VPN client for FortiGate (Windows and Linux)."),
+        ["AboutVersion"] = ("Version {0}", "Version {0}"),
+        ["AboutLicense"] = ("Licence MIT", "MIT License"),
+        ["AboutRepoTip"] = ("Ouvrir la page du projet dans le navigateur", "Open the project page in the browser"),
+        ["UpdateChecking"] = ("Vérification…", "Checking…"),
+        ["UpdateUpToDate"] = ("Tu as la dernière version.", "You have the latest version."),
+        ["UpdateNewVersion"] = ("Nouvelle version disponible : {0}", "New version available: {0}"),
+        ["UpdateFailed"] = ("Vérification impossible (pas d'accès à Internet ?)", "Could not check (no Internet access?)"),
+        ["UpdateDownload"] = ("Télécharger", "Download"),
+        ["UpdateDownloadTip"] = ("Ouvre la page de la nouvelle version dans le navigateur (rien n'est installé automatiquement)", "Opens the new version's page in the browser (nothing is installed automatically)"),
+        ["UpdateCheckNow"] = ("Vérifier maintenant", "Check now"),
+        ["UpdateAuto"] = ("Vérifier automatiquement les mises à jour", "Check for updates automatically"),
+        ["UpdatePill"] = ("Mise à jour v{0}", "Update v{0}"),
+        ["UpdatePillTip"] = ("Une nouvelle version est disponible : voir les détails", "A new version is available: see the details"),
+        ["UpdateAvailableTitle"] = ("Mise à jour disponible", "Update available"),
+        ["UpdateAvailableText"] = ("FortiVpnClient {0} est disponible (tu as la {1}).", "FortiVpnClient {0} is available (you have {1})."),
+        ["Close"] = ("Fermer", "Close"),
+
         // Carte d'état
         ["Disconnected"] = ("Déconnecté", "Disconnected"),
         ["Connected"] = ("Connecté", "Connected"),

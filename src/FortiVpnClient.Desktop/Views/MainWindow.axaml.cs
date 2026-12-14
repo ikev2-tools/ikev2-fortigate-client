@@ -39,9 +39,26 @@ public partial class MainWindow : Window
         SyncSelection();
         UpdateState();
         UpdateSettingsButtons();
-        Tr.I.PropertyChanged += (_, _) => UpdateState();
+        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); };
         ActualThemeVariantChanged += (_, _) => UpdateState();
+
+        // Pastille « Mise à jour » dans la barre latérale
+        _app.Updates.Changed += RefreshUpdatePill;
+        RefreshUpdatePill();
     }
+
+    // ---------------------------------------------------------------- à propos et mises à jour
+
+    private void RefreshUpdatePill()
+    {
+        var available = _app.Updates.Available;
+        UpdatePill.IsVisible = available is not null;
+        if (available is not null)
+            UpdatePillText.Text = Tr.F("UpdatePill", available.Latest.ToString(3));
+    }
+
+    private async void About_Click(object? sender, RoutedEventArgs e) =>
+        await new AboutWindow(_app.Updates).ShowDialog(this);
 
     // ---------------------------------------------------------------- thème et langue
 

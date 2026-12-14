@@ -8,6 +8,7 @@ using FortiVpnClient.Core.Ipc;
 using Microsoft.Win32;
 using FortiVpnClient.App.Localization;
 using FortiVpnClient.App.Settings;
+using FortiVpnClient.App.Updates;
 using FortiVpnClient.App.ViewModels;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.App.Views;
@@ -96,9 +97,14 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(ShowMainWindow);
         }) { IsBackground = true, Name = "Afficher la fenêtre" }.Start();
 
+        // Mises à jour : simple lecture HTTPS de la dernière publication GitHub (rien n'est téléchargé)
+        Updates = new UpdateMonitor(Settings, Settings.Save);
+
         _vm = new MainViewModel();
         _window = new MainWindow(_vm, this);
         _tray = new TrayIcon(_vm, ShowMainWindow, QuitAsync);
+        Updates.Notify += (title, text) => _tray?.ShowTip(title, text);
+        Updates.Start();
 
         if (!e.Args.Contains("--tray"))
             ShowMainWindow();
@@ -107,6 +113,9 @@ public partial class App : Application
     // ---------------------------------------------------------------- thème et langue
 
     public UserSettings Settings { get; private set; } = new();
+
+    // Vérification des nouvelles versions (pastille, notification, fenêtre À propos)
+    public UpdateMonitor Updates { get; private set; } = null!;
 
     // Dossier personnel réel de l'utilisateur (conservé même quand l'appli tourne sous un compte admin différent)
     public string UserHome { get; private set; } = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
@@ -229,6 +238,7 @@ public partial class App : Application
         }
 
         _quitting = true;
+        Updates.Dispose();
         if (_localHost is not null)
             await _localHost.StopAsync();   // mode portable : moteur intégré arrêté (déconnexion propre)
         _tray?.Dispose();

@@ -5,6 +5,7 @@ using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
 using FortiVpnClient.Core.Security;
 using FortiVpnClient.Core.Session;
+using FortiVpnClient.Core.Updates;
 
 namespace FortiVpnClient.Cli;
 
@@ -24,10 +25,7 @@ public static class Program
             return 0;
         }
         if (command is "version" or "--version")
-        {
-            Console.WriteLine($"fortivpn {typeof(Program).Assembly.GetName().Version?.ToString(3)}");
-            return 0;
-        }
+            return await PrintVersionAsync();
 
         if (!OperatingSystem.IsLinux())
         {
@@ -140,6 +138,25 @@ public static class Program
         return 0;
     }
 
+    // « fortivpn version » : version, lien du projet, puis vérification de la dernière publication (lecture HTTPS
+    // de l'API GitHub, rien n'est téléchargé ni installé)
+    private static async Task<int> PrintVersionAsync()
+    {
+        Console.WriteLine($"fortivpn {UpdateChecker.CurrentVersion.ToString(3)}");
+        Console.WriteLine(UpdateChecker.RepoUrl);
+
+        var info = await UpdateChecker.CheckAsync();
+        if (info is null)
+            Console.WriteLine(Loc.T("Vérification des mises à jour impossible (pas d'accès à Internet ?).",
+                                    "Could not check for updates (no Internet access?)."));
+        else if (info.IsNewer)
+            Console.WriteLine(Loc.T($"Mise à jour disponible : v{info.Latest.ToString(3)} → {info.Url}",
+                                    $"Update available: v{info.Latest.ToString(3)} → {info.Url}"));
+        else
+            Console.WriteLine(Loc.T("À jour.", "Up to date."));
+        return 0;
+    }
+
     private static int UnknownCommand(string command)
     {
         Console.Error.WriteLine(Loc.T($"Commande inconnue : {command}", $"Unknown command: {command}"));
@@ -165,6 +182,7 @@ fortivpn : client VPN IKEv2 pour FortiGate (PSK + identifiant/mot de passe)
   sudo fortivpn trust <nom>         fait confiance au FortiGate s'il a légitimement changé
   sudo fortivpn status              état des connexions actives
   sudo fortivpn test-tun            test local de l'interface réseau (aucun échange avec le FortiGate)
+  fortivpn version                  version installée et recherche d'une mise à jour (sans sudo)
 
 Connexion permanente (démarrage automatique, reconnexion après une coupure) :
   sudo systemctl enable --now fortivpn@<nom>
@@ -185,6 +203,7 @@ fortivpn: IKEv2 VPN client for FortiGate (PSK + username/password)
   sudo fortivpn trust <name>        trust the FortiGate after a legitimate change
   sudo fortivpn status              state of active connections
   sudo fortivpn test-tun            local network interface test (no FortiGate traffic)
+  fortivpn version                  installed version and update check (no sudo needed)
 
 Permanent connection (starts at boot, reconnects after a drop):
   sudo systemctl enable --now fortivpn@<name>

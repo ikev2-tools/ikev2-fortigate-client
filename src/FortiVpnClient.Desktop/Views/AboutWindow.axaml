@@ -1,0 +1,61 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:t="using:FortiVpnClient.Desktop.Themes"
+        xmlns:l="using:FortiVpnClient.Desktop.Localization"
+        x:Class="FortiVpnClient.Desktop.Views.AboutWindow"
+        Title="FortiVpnClient" Width="460" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/FortiVpnClient.png"
+        Background="{DynamicResource Blush}" Foreground="{DynamicResource Ink}">
+    <StackPanel Margin="24,22,24,22">
+        <!-- Icône, nom, version -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,12" Spacing="14">
+            <Border Width="56" Height="56" CornerRadius="17" Background="{DynamicResource RoseGradient}"
+                    BoxShadow="{DynamicResource SoftShadow}">
+                <Path Classes="icon" Data="{x:Static t:Icons.Shield}" Width="28" Height="28"
+                      Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+            </Border>
+            <StackPanel VerticalAlignment="Center">
+                <TextBlock x:Name="AppName" Text="FortiVpnClient" FontSize="20" FontWeight="Bold" Foreground="{DynamicResource RoseDeep}"/>
+                <TextBlock x:Name="VersionText" Classes="caption" FontSize="13" Margin="0,2,0,0"/>
+            </StackPanel>
+        </StackPanel>
+
+        <TextBlock l:L.Key="AboutDescription" TextWrapping="Wrap" Margin="0,0,0,4"/>
+        <TextBlock Classes="caption" l:L.Key="AboutLicense"/>
+        <Button x:Name="RepoButton" Classes="link" HorizontalAlignment="Left" Margin="-8,6,0,0" Click="Repo_Click" l:L.Tip="AboutRepoTip">
+            <StackPanel Orientation="Horizontal" Spacing="5">
+                <Path Classes="icon" Data="{x:Static t:Icons.Network}" Width="12" Height="12"/>
+                <TextBlock x:Name="RepoText"/>
+            </StackPanel>
+        </Button>
+
+        <!-- Mises à jour -->
+        <Border Classes="card" CornerRadius="16" Padding="18,14" Margin="0,14,0,0">
+            <StackPanel>
+                <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Path x:Name="StatusIcon" Classes="icon" Width="14" Height="14" StrokeThickness="2" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="StatusText" Grid.Column="1" TextWrapping="Wrap" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button x:Name="DownloadButton" Grid.Column="2" Classes="primary" Padding="16,7" Margin="10,0,0,0"
+                            Click="Download_Click" IsVisible="False" l:L.Tip="UpdateDownloadTip">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <Path Classes="icon" Data="{x:Static t:Icons.ArrowDown}" Width="12" Height="12" StrokeThickness="2.2"/>
+                            <TextBlock l:L.Key="UpdateDownload"/>
+                        </StackPanel>
+                    </Button>
+                </Grid>
+                <CheckBox x:Name="AutoCheckBox" Margin="0,12,0,0" l:L.Key="UpdateAuto"
+                          IsCheckedChanged="AutoCheck_Changed"/>
+            </StackPanel>
+        </Border>
+
+        <Grid ColumnDefinitions="Auto,*,Auto" Margin="0,18,0,0">
+            <Button x:Name="CheckNowButton" Classes="secondary" Padding="14,8" Click="CheckNow_Click">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <Path Classes="icon" Data="{x:Static t:Icons.Sync}" Width="12" Height="12"/>
+                    <TextBlock l:L.Key="UpdateCheckNow"/>
+                </StackPanel>
+            </Button>
+            <Button Grid.Column="2" Classes="secondary" IsCancel="True" IsDefault="True" Padding="18,8" Click="Close_Click" l:L.Key="Close"/>
+        </Grid>
+    </StackPanel>
+</Window>

@@ -18,6 +18,7 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 - **Rogue-gateway protection**: the FortiGate's fingerprint (address + signed identity) is remembered after the first successful connection; if it changes, the connection is blocked *before* any password-derived data is sent
 - **Attack alerts**: bursts of tampered, replayed or forged packets raise a security alert and a desktop notification
 - Visual connection journal (colour-coded success / warning / error / security lines)
+- Update notifications: checks GitHub for a newer release at start-up and every 24 h (only the app version is sent; can be turned off in "About"); never downloads or installs anything by itself
 - Clear diagnostics explaining *why* a connection failed and what to do
 - French and English interface, light / dark themes
 

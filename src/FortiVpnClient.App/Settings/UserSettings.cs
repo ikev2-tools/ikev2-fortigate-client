@@ -6,12 +6,18 @@ namespace FortiVpnClient.App.Settings;
 
 public enum AppTheme { Pink, Dark, Light }
 
-// Préférences d'affichage de l'utilisateur (langue, thème). Aucun secret ni aucune donnée de connexion :
+// Préférences de l'utilisateur (langue, thème, mises à jour). Aucun secret ni aucune donnée de connexion :
 // fichier simple dans %AppData%\FortiVpnClient\settings.json.
 public sealed class UserSettings
 {
     public string Language { get; set; } = "fr";
     public AppTheme Theme { get; set; } = AppTheme.Pink;
+
+    // Vérification automatique des mises à jour (au démarrage puis toutes les 24 h). Absent d'un ancien fichier : activée.
+    public bool CheckForUpdates { get; set; } = true;
+
+    // Dernière version déjà signalée par une notification (« 1.3.0 ») : pas de rappel toutes les 24 h
+    public string? LastNotifiedVersion { get; set; }
 
     // Thème écrit en toutes lettres (« Dark ») : fichier lisible et modifiable à la main
     private static readonly JsonSerializerOptions Json = new()

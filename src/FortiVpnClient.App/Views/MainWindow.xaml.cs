@@ -36,7 +36,11 @@ public partial class MainWindow : Window
         UpdateSettingsButtons();
 
         // Changement de langue : les textes calculés en code sont mis à jour (les autres sont liés)
-        Tr.I.PropertyChanged += (_, _) => UpdateState();
+        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); };
+
+        // Pastille « Mise à jour » dans la barre latérale
+        _app.Updates.Changed += RefreshUpdatePill;
+        RefreshUpdatePill();
 
         if (_vm.Profiles.Count == 0)
             _vm.AddLog(Tr.T("NoProfileYet"));
@@ -77,6 +81,19 @@ public partial class MainWindow : Window
         LangEnButton.Background = en ? Res("Rose") : Brushes.Transparent;
         LangEnButton.Foreground = en ? Res("OnAccent") : Res("InkSoft");
     }
+
+    // ---------------------------------------------------------------- à propos et mises à jour
+
+    private void RefreshUpdatePill()
+    {
+        var available = _app.Updates.Available;
+        UpdatePill.Visibility = available is null ? Visibility.Collapsed : Visibility.Visible;
+        if (available is not null)
+            UpdatePillText.Text = Tr.F("UpdatePill", available.Latest.ToString(3));
+    }
+
+    private void About_Click(object sender, RoutedEventArgs e) =>
+        new AboutWindow(_app.Updates) { Owner = this }.ShowDialog();
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

@@ -2,6 +2,16 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.3.0] - 2026-12-14
+
+### Ajouté
+- **Fenêtre « À propos »** (bouton ⓘ en bas à gauche) : version, licence, lien vers le dépôt GitHub.
+- **Vérification des mises à jour** : au démarrage puis toutes les 24 h, l'application demande à GitHub la dernière version publiée (seul le numéro de version de l'application est envoyé). Si une version plus récente existe : notification (une fois par version) et pastille « Mise à jour vX.Y.Z » ; le bouton « Télécharger » ouvre la page de la Release, rien n'est téléchargé ni installé automatiquement. Désactivable dans « À propos ».
+- CLI : `fortivpn version` (version, lien du dépôt, mise à jour disponible).
+
+### Sécurité
+- Seules les adresses du dépôt officiel peuvent être ouvertes depuis la vérification (https, github.com, chemin du dépôt) ; pas de redirection suivie, réponse limitée à 1 Mo.
+
 ## [1.2.0] - 2026-12-14
 
 Version de sécurité, issue d'un audit complet du code (paquets réseau, cryptographie, droits locaux, secrets).

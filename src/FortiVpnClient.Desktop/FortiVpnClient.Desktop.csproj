@@ -12,7 +12,7 @@
     <!-- Pas de « startup hooks » (DOTNET_STARTUP_HOOKS) : aucune DLL étrangère chargée au démarrage
          par une variable d'environnement (le service et le moteur tournent avec des droits élevés) -->
     <StartupHookSupport>false</StartupHookSupport>
-    <Version>1.2.0</Version>
+    <Version>1.3.0</Version>
     <Product>FortiVpnClient</Product>
     <Description>Client VPN IKEv2 pour FortiGate</Description>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
@@ -37,6 +37,7 @@
     <Compile Include="..\FortiVpnClient.App\Localization\Tr.cs" Link="Shared\Tr.cs" />
     <Compile Include="..\FortiVpnClient.App\Settings\UserSettings.cs" Link="Shared\UserSettings.cs" />
     <Compile Include="..\FortiVpnClient.App\ViewModels\ProfileEntry.cs" Link="Shared\ProfileEntry.cs" />
+    <Compile Include="..\FortiVpnClient.App\Updates\UpdateMonitor.cs" Link="Shared\UpdateMonitor.cs" />
   </ItemGroup>
 
   <ItemGroup>

@@ -162,6 +162,10 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <StackPanel>
                             <TextBlock Text="{Binding [Theme], Source={x:Static loc:Tr.I}}" Style="{StaticResource Caption}" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal">
@@ -183,8 +187,25 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                        <!-- À propos : version, licence, mises à jour -->
+                        <Button Grid.Row="1" Grid.ColumnSpan="3" Style="{StaticResource LinkButton}" HorizontalAlignment="Left"
+                                Margin="-8,8,0,0" Click="About_Click" ToolTip="{Binding [AboutTip], Source={x:Static loc:Tr.I}}">
+                            <TextBlock><Run FontFamily="{StaticResource IconFont}" Text="&#xE946;"/> <Run Text="{Binding [About], Source={x:Static loc:Tr.I}, Mode=OneWay}"/></TextBlock>
+                        </Button>
                     </Grid>
                 </Border>
+
+                <!-- Mise à jour disponible : ouvre la fenêtre À propos -->
+                <Button x:Name="UpdatePill" DockPanel.Dock="Bottom" Style="{StaticResource PillButton}" Margin="0,12,0,0"
+                        HorizontalAlignment="Stretch" Visibility="Collapsed" Click="About_Click"
+                        ToolTip="{Binding [UpdatePillTip], Source={x:Static loc:Tr.I}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xE74A;" FontSize="12" Margin="0,0,6,0"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <TextBlock x:Name="UpdatePillText"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </StackPanel>
+                </Button>
 
                 <!-- Modifier / supprimer -->
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">

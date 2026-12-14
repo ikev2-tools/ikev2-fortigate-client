@@ -9,7 +9,7 @@ public static class Program
     public static int Main(string[] args)
     {
         // Une seule fenêtre par session : un second lancement ramène simplement la première
-        if (!args.Contains("--preview") && SingleInstance.SignalExisting())
+        if (!args.Contains("--preview") && !args.Contains("--preview-about") && SingleInstance.SignalExisting())
             return 0;
 
         return BuildAvaloniaApp().StartWithClassicDesktopLifetime(args, Avalonia.Controls.ShutdownMode.OnExplicitShutdown);

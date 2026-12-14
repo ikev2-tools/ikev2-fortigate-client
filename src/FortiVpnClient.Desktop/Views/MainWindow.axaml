@@ -46,7 +46,7 @@
                 <!-- Réglages : thème et langue -->
                 <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" Padding="2,12,0,0"
                         BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0">
-                    <Grid ColumnDefinitions="Auto,*,Auto">
+                    <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                         <StackPanel>
                             <TextBlock Classes="caption" l:L.Key="Theme" Margin="0,0,0,6"/>
                             <StackPanel Orientation="Horizontal">
@@ -64,8 +64,25 @@
                                 </StackPanel>
                             </Border>
                         </StackPanel>
+                        <!-- À propos : version, licence, mises à jour -->
+                        <Button Grid.Row="1" Grid.ColumnSpan="3" Classes="link" HorizontalAlignment="Left" Margin="-8,8,0,0"
+                                Click="About_Click" l:L.Tip="AboutTip">
+                            <StackPanel Orientation="Horizontal" Spacing="5">
+                                <Path Classes="icon" Data="{x:Static t:Icons.Info}" Width="12" Height="12"/>
+                                <TextBlock l:L.Key="About"/>
+                            </StackPanel>
+                        </Button>
                     </Grid>
                 </Border>
+
+                <!-- Mise à jour disponible : ouvre la fenêtre À propos -->
+                <Button x:Name="UpdatePill" DockPanel.Dock="Bottom" Classes="pill" Margin="0,12,0,0"
+                        HorizontalAlignment="Stretch" IsVisible="False" Click="About_Click" l:L.Tip="UpdatePillTip">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <Path Classes="icon" Data="{x:Static t:Icons.ArrowUp}" Width="12" Height="12" StrokeThickness="2.2"/>
+                        <TextBlock x:Name="UpdatePillText"/>
+                    </StackPanel>
+                </Button>
 
                 <!-- Modifier / supprimer -->
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0" Spacing="8">

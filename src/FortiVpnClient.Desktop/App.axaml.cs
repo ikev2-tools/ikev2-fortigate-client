@@ -8,6 +8,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using FortiVpnClient.App.Localization;
 using FortiVpnClient.App.Settings;
+using FortiVpnClient.App.Updates;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Platform;
 using FortiVpnClient.Desktop.Themes;
@@ -30,6 +31,9 @@ public partial class App : Application
 
     public UserSettings Settings { get; private set; } = new();
 
+    // Vérification des nouvelles versions (pastille, notification, fenêtre À propos)
+    public UpdateMonitor Updates { get; private set; } = null!;
+
     public override void Initialize() => AvaloniaXamlLoader.Load(this);
 
     public override void OnFrameworkInitializationCompleted()
@@ -44,11 +48,14 @@ public partial class App : Application
         Settings = UserSettings.Load();
         Tr.I.Language = Loc.Parse(Settings.Language);
         Palettes.Apply(this, Settings.Theme);
+        Updates = new UpdateMonitor(Settings, Settings.Save);
 
         int preview = Array.IndexOf(args, "--preview");
-        if (preview >= 0)
+        int previewAbout = Array.IndexOf(args, "--preview-about");
+        if (preview >= 0 || previewAbout >= 0)
         {
-            RunPreview(desktop, args.Skip(preview + 1).ToArray());
+            var rest = args.Skip(Math.Max(preview, previewAbout) + 1);
+            RunPreview(desktop, (previewAbout >= 0 ? rest.Append("about") : rest).ToArray());
             base.OnFrameworkInitializationCompleted();
             return;
         }
@@ -58,6 +65,10 @@ public partial class App : Application
         _window = new MainWindow(_vm, this);
         CreateTray();
         SingleInstance.Listen(() => Dispatcher.UIThread.Post(ShowMainWindow));
+
+        // Mises à jour : simple lecture HTTPS de la dernière publication GitHub (rien n'est téléchargé)
+        Updates.Notify += (title, text) => ShowNotification(title, text, false);
+        Updates.Start();
 
         if (!args.Contains("--tray"))
             ShowMainWindow();
@@ -100,6 +111,7 @@ public partial class App : Application
     {
         if (_quitting) return;
         _quitting = true;
+        Updates.Dispose();
         if (_tray is not null) _tray.IsVisible = false;
         _window?.Close();
         _vm?.Dispose();
@@ -203,7 +215,8 @@ public partial class App : Application
 
     // ---------------------------------------------------------------- aperçu (développement)
 
-    // « --preview <pink|dark|light> <fr|en> <fichier.png> [editor] » : rend la fenêtre (sans service) dans un PNG
+    // « --preview <pink|dark|light> <fr|en> <fichier.png> [editor|complete|about] » : rend la fenêtre (sans service) dans un PNG.
+    // « --preview-about <thème> <langue> <fichier.png> » : raccourci pour la fenêtre À propos.
     private void RunPreview(IClassicDesktopStyleApplicationLifetime desktop, string[] a)
     {
         var theme = a.Length > 0 && Enum.TryParse<AppTheme>(a[0], true, out var t) ? t : AppTheme.Pink;
@@ -212,9 +225,11 @@ public partial class App : Application
         bool editor = a.Contains("editor");
         Settings.Theme = theme;
         Palettes.Apply(this, theme);
+        Updates.SetPreview(new Version(1, 3, 0));   // pastille « Mise à jour » factice, aucun accès réseau
 
         Window window =
-            a.Contains("complete") ? new CompleteConnectionWindow(PreviewData.ViewModel(),
+            a.Contains("about") ? new AboutWindow(Updates)
+            : a.Contains("complete") ? new CompleteConnectionWindow(PreviewData.ViewModel(),
                 new FortiVpnClient.Core.Profiles.VpnProfile { Name = "Client Ouest (importé)", Server = "203.0.113.42" },
                 new FortiVpnClient.Core.Profiles.MissingSecrets(true, true, true))
             : editor ? new ProfileEditorWindow(null, null)
