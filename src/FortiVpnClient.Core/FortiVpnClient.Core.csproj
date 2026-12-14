@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Bibliothèque VPN portable (Windows et Linux) : IKEv2, ESP, interface TUN, secrets. Aucune interface graphique.
+       Les parties propres à un système sont marquées [SupportedOSPlatform] et choisies à l'exécution. -->
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FortiVpnClient.Core</RootNamespace>
+    <AssemblyName>FortiVpnClient.Core</AssemblyName>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- Accès interne (BuildSkMessage, DecryptInner...) pour les tests -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="FortiVpnClient.Tests" />
+  </ItemGroup>
+
+  <!-- wintun.dll copiée à côté de l'exécutable (aussi pour les projets qui référencent Core) -->
+  <ItemGroup>
+    <None Include="Native\wintun.dll" Link="wintun.dll" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

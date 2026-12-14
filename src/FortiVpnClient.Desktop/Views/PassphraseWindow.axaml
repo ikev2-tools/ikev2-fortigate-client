@@ -1,0 +1,42 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:t="using:FortiVpnClient.Desktop.Themes"
+        xmlns:l="using:FortiVpnClient.Desktop.Localization"
+        x:Class="FortiVpnClient.Desktop.Views.PassphraseWindow"
+        Title="FortiVpnClient" Width="470" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/FortiVpnClient.png"
+        Background="{DynamicResource Blush}" Foreground="{DynamicResource Ink}">
+    <StackPanel Margin="24,22,24,22">
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10" Spacing="12">
+            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
+                <Path Classes="icon" Data="{x:Static t:Icons.LockClosed}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+            </Border>
+            <TextBlock x:Name="HeaderText" FontSize="18" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}"
+                       VerticalAlignment="Center" TextWrapping="Wrap" Width="370"/>
+        </StackPanel>
+
+        <TextBlock x:Name="Intro" Classes="hint" Margin="0,0,0,2"/>
+
+        <Border Classes="card" CornerRadius="16" Padding="20,6,20,18" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock x:Name="PassLabel" Classes="label"/>
+                <TextBox x:Name="PassBox" PasswordChar="•"/>
+                <StackPanel x:Name="ConfirmPanel">
+                    <TextBlock x:Name="ConfirmLabel" Classes="label"/>
+                    <TextBox x:Name="ConfirmBox" PasswordChar="•"/>
+                </StackPanel>
+                <TextBlock x:Name="Hint" Classes="hint" Margin="2,10,0,0"/>
+            </StackPanel>
+        </Border>
+
+        <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
+                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" IsVisible="False">
+            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0" Spacing="10">
+            <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
+            <Button x:Name="OkButton" Classes="primary" IsDefault="True" Padding="22,9" FontSize="14" Click="Ok_Click"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

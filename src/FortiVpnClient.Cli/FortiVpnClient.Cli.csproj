@@ -1,0 +1,40 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Version Linux : commande « fortivpn » (ajout de connexions, connexion, état), lancée avec sudo
+       ou en service systemd (fortivpn@<connexion>.service). Même moteur VPN que la version Windows. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FortiVpnClient.Cli</RootNamespace>
+    <AssemblyName>fortivpn</AssemblyName>
+    <Version>1.0.0</Version>
+    <Product>FortiVpnClient</Product>
+    <Description>Client VPN IKEv2 pour FortiGate (Linux)</Description>
+    <!-- Pas de dépendance à libicu : rien ne dépend de la culture -->
+    <InvariantGlobalization>true</InvariantGlobalization>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FortiVpnClient.Core\FortiVpnClient.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="linux\fortivpn@.service" Link="fortivpn@.service" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="linux\install.sh" Link="install.sh" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="linux\LISEZMOI.txt" Link="LISEZMOI.txt" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="linux\fortivpnd.service" Link="fortivpnd.service" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="linux\fortivpnclient.desktop" Link="fortivpnclient.desktop" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="linux\fortivpnclient-autostart.desktop" Link="fortivpnclient-autostart.desktop" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+    <None Include="..\FortiVpnClient.Desktop\Assets\FortiVpnClient.png" Link="fortivpnclient.png" CopyToPublishDirectory="PreserveNewest" CopyToOutputDirectory="Never" />
+  </ItemGroup>
+
+  <!-- wintun.dll (pilote Windows, apporté par Core) n'a rien à faire dans la version Linux -->
+  <Target Name="ExcludeWintun" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)" Condition="'%(Filename)%(Extension)' == 'wintun.dll'" />
+    </ItemGroup>
+  </Target>
+
+</Project>

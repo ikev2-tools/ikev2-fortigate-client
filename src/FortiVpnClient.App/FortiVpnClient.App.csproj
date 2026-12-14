@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Application WPF : interface uniquement. Toute la logique VPN est dans FortiVpnClient.Core. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <UseWPF>true</UseWPF>
+    <RootNamespace>FortiVpnClient.App</RootNamespace>
+    <AssemblyName>FortiVpnClient</AssemblyName>
+
+    <!-- Manifeste : sans droits admin (le service, ou le mode portable, s'occupe de l'élévation) -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\FortiVpnClient.ico</ApplicationIcon>
+    <!-- NotifyIcon (icône près de l'horloge) vient de Windows Forms, inclus dans .NET : aucun paquet -->
+    <UseWindowsForms>true</UseWindowsForms>
+    <!-- WFAC010 vise les applis Windows Forms ; ici l'interface est WPF, dont le réglage haute résolution
+         se fait bien dans le manifeste -->
+    <NoWarn>$(NoWarn);WFAC010</NoWarn>
+
+    <!-- Informations visibles dans les propriétés du fichier -->
+    <Version>1.0.0</Version>
+    <Product>FortiVpnClient</Product>
+    <Description>Client VPN IKEv2 pour FortiGate</Description>
+    <Copyright>MIT License</Copyright>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <Resource Include="Assets\FortiVpnClient.ico" />
+    <Resource Include="Assets\tray-on.ico" />
+    <Resource Include="Assets\tray-off.ico" />
+  </ItemGroup>
+
+  <!-- Windows Forms ne sert qu'à l'icône près de l'horloge : pas de using global (conflits avec WPF) -->
+  <ItemGroup>
+    <Using Remove="System.Windows.Forms" />
+    <Using Remove="System.Drawing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\FortiVpnClient.Core\FortiVpnClient.Core.csproj" />
+  </ItemGroup>
+
+</Project>

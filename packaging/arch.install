@@ -1,0 +1,28 @@
+# Arch : hooks d'installation (groupe « fortivpn », service, binaires exécutables)
+post_install() {
+  getent group fortivpn >/dev/null 2>&1 || groupadd --system fortivpn
+  chmod 0755 /opt/fortivpnclient/fortivpn /opt/fortivpnclient/fortivpn-gui 2>/dev/null || true
+  chmod 0700 /etc/fortivpnclient 2>/dev/null || true
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl enable --now fortivpnd.service 2>/dev/null || true
+  echo "FortiVpnClient installé. Ouvre-le depuis le menu des applications."
+  echo "IMPORTANT : ajoute ton utilisateur au groupe, puis reconnecte-toi :"
+  echo "    sudo usermod -aG fortivpn \$USER"
+}
+
+post_upgrade() {
+  chmod 0755 /opt/fortivpnclient/fortivpn /opt/fortivpnclient/fortivpn-gui 2>/dev/null || true
+  systemctl daemon-reload 2>/dev/null || true
+  systemctl try-restart fortivpnd.service 2>/dev/null || true
+}
+
+pre_remove() {
+  systemctl disable --now fortivpnd.service 2>/dev/null || true
+  systemctl stop 'fortivpn@*.service' 2>/dev/null || true
+}
+
+post_remove() {
+  systemctl daemon-reload 2>/dev/null || true
+  getent group fortivpn >/dev/null 2>&1 && groupdel fortivpn 2>/dev/null || true
+  echo "FortiVpnClient supprimé. Les connexions restent dans /etc/fortivpnclient (supprime-le à la main si besoin)."
+}

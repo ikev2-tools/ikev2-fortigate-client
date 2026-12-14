@@ -1,0 +1,126 @@
+<Window x:Class="FortiVpnClient.App.Views.ProfileEditorWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:FortiVpnClient.App.Localization"
+        Title="FortiVpnClient" Width="500" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Blush}" FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource Ink}">
+    <Window.Resources>
+        <Style TargetType="TextBlock" x:Key="Label">
+            <Setter Property="Margin" Value="0,14,0,6"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Hint" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="2,5,0,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+        </Style>
+        <Style x:Key="SegmentButton" TargetType="Button">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="24,22,24,22">
+        <!-- En-tête -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" FontSize="17" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center"/>
+            </Border>
+            <TextBlock x:Name="HeaderText" FontSize="19" FontWeight="SemiBold"
+                       Foreground="{DynamicResource RoseDeep}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+
+        <!-- Connexion -->
+        <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,6,20,18" Margin="0,10,0,0"
+                BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+            <StackPanel>
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Name], Source={x:Static loc:Tr.I}}"/>
+                <TextBox x:Name="NameBox" MaxLength="64"/>
+
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Server], Source={x:Static loc:Tr.I}}"/>
+                <TextBox x:Name="ServerBox" MaxLength="253"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding [ServerHint], Source={x:Static loc:Tr.I}}"/>
+
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Identity], Source={x:Static loc:Tr.I}}"/>
+                <TextBox x:Name="IdentityBox" MaxLength="128"/>
+
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [RemoteNetworks], Source={x:Static loc:Tr.I}}"/>
+                <TextBox x:Name="SubnetsBox" AcceptsReturn="True" Height="58" VerticalScrollBarVisibility="Auto"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding [RemoteNetworksHint], Source={x:Static loc:Tr.I}}"/>
+
+                <!-- Encapsulation : UDP (classique), TCP (« IPsec over TCP »), Auto (UDP puis TCP) -->
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Encapsulation], Source={x:Static loc:Tr.I}}"/>
+                <StackPanel Orientation="Horizontal">
+                    <Border Background="{DynamicResource Surface}" CornerRadius="12" Padding="2" VerticalAlignment="Center"
+                            BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="UdpButton" Style="{StaticResource SegmentButton}" Content="UDP" Click="Transport_Click" Tag="Udp"/>
+                            <Button x:Name="TcpButton" Style="{StaticResource SegmentButton}" Content="TCP" Click="Transport_Click" Tag="Tcp"/>
+                            <Button x:Name="AutoButton" Style="{StaticResource SegmentButton}" Content="Auto" Click="Transport_Click" Tag="Auto"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="TcpPortPanel" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock Text="{Binding [TcpPort], Source={x:Static loc:Tr.I}}" VerticalAlignment="Center"
+                                   FontWeight="SemiBold" FontSize="13" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TcpPortBox" Width="70" MaxLength="5"/>
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="TransportHint" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Secrets -->
+        <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0"
+                BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="13" Foreground="{DynamicResource RoseDark}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding [Secrets], Source={x:Static loc:Tr.I}}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource RoseDeep}"/>
+                </StackPanel>
+
+                <CheckBox x:Name="ImportLegacyBox" Margin="0,12,0,0" Visibility="Collapsed" Foreground="{DynamicResource Ink}"
+                          Checked="ImportLegacy_Changed" Unchecked="ImportLegacy_Changed"
+                          Content="{Binding [ImportLegacy], Source={x:Static loc:Tr.I}}"/>
+                <TextBlock x:Name="ImportLegacyHint" Style="{StaticResource Hint}" Visibility="Collapsed"
+                           Text="{Binding [ImportLegacyHint], Source={x:Static loc:Tr.I}}"/>
+
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Psk], Source={x:Static loc:Tr.I}}"/>
+                <PasswordBox x:Name="PskBox"/>
+
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [Password], Source={x:Static loc:Tr.I}}"/>
+                <PasswordBox x:Name="PasswordBox"/>
+                <TextBlock x:Name="KeepSecretsHint" Style="{StaticResource Hint}" Visibility="Collapsed"
+                           Text="{Binding [KeepSecretsHint], Source={x:Static loc:Tr.I}}"/>
+                <TextBlock Style="{StaticResource Hint}" Text="{Binding [VaultHint], Source={x:Static loc:Tr.I}}"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Erreurs de saisie -->
+        <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
+                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" Visibility="Collapsed">
+            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+            <Button IsCancel="True" Style="{StaticResource SecondaryButton}" Padding="18,8" Margin="0,0,10,0"
+                    Content="{Binding [Cancel], Source={x:Static loc:Tr.I}}"/>
+            <Button IsDefault="True" Click="Save_Click" Style="{StaticResource PrimaryButton}" Padding="24,9" FontSize="14"
+                    Content="{Binding [Save], Source={x:Static loc:Tr.I}}"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

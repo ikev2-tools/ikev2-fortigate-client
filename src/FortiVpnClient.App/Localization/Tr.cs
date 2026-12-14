@@ -1,0 +1,206 @@
+using System.ComponentModel;
+using FortiVpnClient.Core.Localization;
+
+namespace FortiVpnClient.App.Localization;
+
+// Textes de l'interface en français et en anglais.
+// XAML : Text="{Binding [Cle], Source={x:Static loc:Tr.I}}" ; code : Tr.T("Cle").
+// Changer de langue (Tr.I.Language) met à jour tous les textes liés immédiatement.
+public sealed class Tr : INotifyPropertyChanged
+{
+    public static Tr I { get; } = new();
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    public UiLanguage Language
+    {
+        get => Loc.Language;
+        set
+        {
+            if (Loc.Language == value) return;
+            Loc.Language = value;   // aussi utilisé par les messages du moteur
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(Language)));
+        }
+    }
+
+    public string this[string key] => T(key);
+
+    public static string T(string key) =>
+        Texts.TryGetValue(key, out var t) ? (Loc.IsEnglish ? t.En : t.Fr) : key;
+
+    private static readonly Dictionary<string, (string Fr, string En)> Texts = new()
+    {
+        // Barre latérale
+        ["Subtitle"] = ("Client VPN IKEv2", "IKEv2 VPN client"),
+        ["Connections"] = ("CONNEXIONS", "CONNECTIONS"),
+        ["AddConnection"] = ("Ajouter une connexion", "Add a connection"),
+        ["Import"] = ("Importer", "Import"),
+        ["ImportTip"] = ("Importer des connexions depuis un fichier FortiClient (.conf)", "Import connections from a FortiClient file (.conf)"),
+        ["ImportTitle"] = ("Importer depuis FortiClient", "Import from FortiClient"),
+        ["ImportPickTitle"] = ("Choisis le fichier de configuration FortiClient", "Choose the FortiClient configuration file"),
+        ["ImportSummary"] = ("{0} connexion(s) trouvée(s). Les importer ?\n\nLe serveur et les réglages de chiffrement sont repris. La PSK, l'identifiant et le mot de passe restent à saisir dans chaque fiche : FortiClient les chiffre avec une clé qu'il ne laisse pas lire.",
+                             "{0} connection(s) found. Import them?\n\nThe server and encryption settings are reused. The PSK, username and password still have to be entered in each profile: FortiClient encrypts them with a key it does not allow reading."),
+        ["ImportSkipped"] = ("Ignorées ({0}) : {1}", "Skipped ({0}): {1}"),
+        ["ImportNone"] = ("Aucune connexion IPsec IKEv2 à importer dans ce fichier.", "No IPsec IKEv2 connection to import in this file."),
+        ["ImportDone"] = ("{0} connexion(s) importée(s). Ouvre chaque fiche (Modifier) pour saisir la PSK et le mot de passe.", "{0} connection(s) imported. Open each profile (Edit) to enter the PSK and password."),
+        ["ImportFailed"] = ("Import impossible : {0}", "Cannot import: {0}"),
+        ["ImportPartial"] = ("{0} importée(s), {1} en échec : {2}", "{0} imported, {1} failed: {2}"),
+        ["ImportWarnings"] = ("{0} connexion(s) avec un avertissement (chiffrement ou réglage différent) : vérifie-les.", "{0} connection(s) with a warning (different encryption or setting): check them."),
+        ["ImportFvpnTitle"] = ("Importer une sauvegarde FortiVpnClient", "Import a FortiVpnClient backup"),
+        ["ImportFvpnDone"] = ("{0} connexion(s) importée(s) avec leurs secrets. Prêtes à se connecter.", "{0} connection(s) imported with their secrets. Ready to connect."),
+
+        // Export (sauvegarde chiffrée au format .fvpn)
+        ["Export"] = ("Exporter", "Export"),
+        ["ExportTip"] = ("Exporter la connexion choisie dans un fichier chiffré (.fvpn), réutilisable sur une autre machine", "Export the selected connection to an encrypted file (.fvpn), reusable on another machine"),
+        ["ExportTitle"] = ("Exporter la connexion", "Export the connection"),
+        ["ExportPickTitle"] = ("Enregistrer la sauvegarde chiffrée", "Save the encrypted backup"),
+        ["ExportNoSecrets"] = ("Cette connexion n'a pas encore sa PSK et son mot de passe : complète-la (Modifier) avant de l'exporter.", "This connection does not have its PSK and password yet: complete it (Edit) before exporting it."),
+        ["ExportDone"] = ("Connexion « {0} » exportée (fichier chiffré .fvpn).", "Connection \"{0}\" exported (encrypted .fvpn file)."),
+        ["ExportFailed"] = ("Export impossible : {0}", "Cannot export: {0}"),
+
+        // Fenêtre de mot de passe du fichier .fvpn
+        ["PassphraseSetTitle"] = ("Protéger la sauvegarde", "Protect the backup"),
+        ["PassphraseEnterTitle"] = ("Ouvrir la sauvegarde", "Open the backup"),
+        ["PassphraseSetIntro"] = ("Choisis un mot de passe pour chiffrer ce fichier. Il sera demandé à l'import.", "Choose a password to encrypt this file. It will be asked for on import."),
+        ["PassphraseEnterIntro"] = ("Saisis le mot de passe qui protège ce fichier.", "Enter the password protecting this file."),
+        ["PassphraseLabel"] = ("Mot de passe", "Password"),
+        ["PassphraseConfirmLabel"] = ("Confirmer le mot de passe", "Confirm the password"),
+        ["PassphraseExportHint"] = ("Le fichier contient la PSK, l'identifiant et le mot de passe, chiffrés. Sans ce mot de passe, il est illisible : note-le.", "The file holds the PSK, username and password, encrypted. Without this password it is unreadable: note it down."),
+        ["PassphraseImportHint"] = ("C'est le mot de passe choisi au moment de l'export, pas celui du VPN.", "This is the password chosen when exporting, not the VPN password."),
+        ["PassphraseEmpty"] = ("Le mot de passe est obligatoire.", "The password is required."),
+        ["PassphraseTooShort"] = ("Choisis un mot de passe d'au moins 6 caractères.", "Choose a password of at least 6 characters."),
+        ["PassphraseMismatch"] = ("Les deux mots de passe ne correspondent pas.", "The two passwords do not match."),
+
+        ["Edit"] = ("Modifier", "Edit"),
+        ["Delete"] = ("Supprimer", "Delete"),
+        ["EmptyHint"] = ("Aucune connexion pour l'instant. Clique sur + pour en créer une.", "No connection yet. Click + to create one."),
+        ["Theme"] = ("Thème", "Theme"),
+        ["ThemePink"] = ("Rose", "Pink"),
+        ["ThemeDark"] = ("Sombre", "Dark"),
+        ["ThemeLight"] = ("Clair", "Light"),
+        ["Language"] = ("Langue", "Language"),
+
+        // Carte d'état
+        ["Disconnected"] = ("Déconnecté", "Disconnected"),
+        ["Connected"] = ("Connecté", "Connected"),
+        ["Connecting"] = ("Connexion…", "Connecting…"),
+        ["TestRunning"] = ("Test en cours…", "Test running…"),
+        ["ServiceDown"] = ("Service injoignable", "Service unreachable"),
+        ["SubConnected"] = ("Tunnel actif vers « {0} ». Ton trafic Internet reste sur ta box.", "Tunnel active to \"{0}\". Your Internet traffic stays on your router."),
+        ["SubTest"] = ("Les résultats s'affichent dans le journal.", "Results are shown in the log."),
+        ["SubReady"] = ("Prêt à se connecter à « {0} ».", "Ready to connect to \"{0}\"."),
+        ["SubNoProfile"] = ("Crée ou choisis une connexion dans la liste de gauche.", "Create or pick a connection in the list on the left."),
+        ["SubServiceDown"] = ("Le service FortiVpnClient ne répond pas. Voir le bandeau ci-dessous.", "The FortiVpnClient service does not respond. See the banner below."),
+        ["Connect"] = ("Se connecter", "Connect"),
+        ["Disconnect"] = ("Se déconnecter", "Disconnect"),
+        ["Wait"] = ("Patiente…", "Please wait…"),
+        ["Duration"] = ("Durée", "Duration"),
+        ["Sent"] = ("Envoyé", "Sent"),
+        ["Received"] = ("Reçu", "Received"),
+        ["InternalIp"] = ("IP interne", "Internal IP"),
+        ["ToDo"] = ("À faire : {0}", "To do: {0}"),
+
+        // Journal
+        ["Log"] = ("JOURNAL", "LOG"),
+        ["Status"] = ("Statut", "Status"),
+        ["StatusTip"] = ("Écrit l'état détaillé dans le journal", "Writes the detailed state to the log"),
+        ["TestTunTip"] = ("Teste l'adaptateur réseau local (20 s), sans le FortiGate", "Tests the local network adapter (20 s), without the FortiGate"),
+        ["TestIkeTip"] = ("Connexion de test complète pendant 60 s, avec détails techniques", "Full test connection for 60 s, with technical details"),
+        ["Clear"] = ("Effacer", "Clear"),
+        ["ClearTip"] = ("Vider le journal", "Clear the log"),
+
+        // Profils
+        ["ProfileCreated"] = ("Profil « {0} » créé", "Profile \"{0}\" created"),
+        ["ProfileEdited"] = ("Profil « {0} » modifié", "Profile \"{0}\" edited"),
+        ["ProfileDeleted"] = ("Profil « {0} » supprimé (et ses secrets du coffre Windows)", "Profile \"{0}\" deleted (and its secrets from the Windows vault)"),
+        ["LegacyImported"] = ("Anciens secrets déplacés dans le coffre Windows, fichiers psk.bin et eap.bin supprimés", "Old secrets moved to the Windows vault, psk.bin and eap.bin deleted"),
+        ["DeleteTitle"] = ("Supprimer le profil", "Delete profile"),
+        ["DeleteConfirm"] = ("Supprimer le profil « {0} » ?\n\nSa PSK et son mot de passe seront aussi effacés du coffre Windows. Cette action est définitive.",
+                             "Delete profile \"{0}\"?\n\nIts PSK and password will also be erased from the Windows vault. This cannot be undone."),
+        ["NoProfileYet"] = ("Aucun profil : clique sur + pour créer ta première connexion", "No profile: click + to create your first connection"),
+
+        // Éditeur
+        ["NewConnection"] = ("Nouvelle connexion", "New connection"),
+        ["EditConnection"] = ("Modifier « {0} »", "Edit \"{0}\""),
+        ["Name"] = ("Nom", "Name"),
+        ["Server"] = ("Serveur", "Server"),
+        ["ServerHint"] = ("Adresse IP ou nom DNS du FortiGate.", "IP address or DNS name of the FortiGate."),
+        ["Identity"] = ("Identifiant", "Username"),
+        ["RemoteNetworks"] = ("Réseaux distants (facultatif)", "Remote networks (optional)"),
+        ["RemoteNetworksHint"] = ("Laisse vide : le FortiGate fournit lui-même ses réseaux (recommandé). Sinon un réseau par ligne, par exemple 10.0.0.0/24.",
+                                  "Leave empty: the FortiGate provides its own networks (recommended). Otherwise one network per line, for example 10.0.0.0/24."),
+        ["Encapsulation"] = ("Encapsulation", "Encapsulation"),
+        ["TcpPort"] = ("Port TCP", "TCP port"),
+        ["TransportUdpHint"] = ("UDP 500/4500 : le réglage habituel des FortiGate.",
+                                "UDP 500/4500: the usual FortiGate setting."),
+        ["TransportTcpHint"] = ("Pour un FortiGate réglé en « IPsec over TCP ». Le port doit être celui du FortiGate (souvent 443).",
+                                "For a FortiGate set to \"IPsec over TCP\". The port must match the FortiGate's (often 443)."),
+        ["TransportAutoHint"] = ("Essaie UDP, puis TCP si UDP ne répond pas (environ 5 s de plus dans ce cas).",
+                                 "Tries UDP, then TCP if UDP does not answer (about 5 s longer in that case)."),
+        ["Secrets"] = ("Secrets", "Secrets"),
+        ["CompleteTitle"] = ("Compléter « {0} »", "Complete \"{0}\""),
+        ["CompleteIntro"] = ("Il manque des informations pour se connecter à « {0} ». Ajoute-les :", "Some details are missing to connect to \"{0}\". Add them:"),
+        ["SaveAndConnect"] = ("Enregistrer et se connecter", "Save and connect"),
+        ["CompleteSecretsHint"] = ("Ces informations sont enregistrées dans le coffre et gardées pour les prochaines fois.", "These details are saved in the vault and kept for next time."),
+        ["ImportLegacy"] = ("Reprendre la PSK et le mot de passe de l'ancienne version", "Reuse the PSK and password from the old version"),
+        ["ImportLegacyHint"] = ("Ils seront déplacés dans le coffre Windows, puis les anciens fichiers seront supprimés.", "They will be moved to the Windows vault, then the old files deleted."),
+        ["Psk"] = ("PSK (clé pré-partagée)", "PSK (pre-shared key)"),
+        ["Password"] = ("Mot de passe", "Password"),
+        ["KeepSecretsHint"] = ("Laisse un champ vide pour garder le secret déjà enregistré.", "Leave a field empty to keep the saved secret."),
+        ["VaultHint"] = ("Stockés dans le coffre-fort Windows (Gestionnaire d'identification), jamais réaffichés.", "Stored in the Windows credential vault (Credential Manager), never shown again."),
+        ["Cancel"] = ("Annuler", "Cancel"),
+        ["Save"] = ("Enregistrer", "Save"),
+        ["SaveFailed"] = ("Enregistrement impossible : {0}", "Cannot save: {0}"),
+
+        // Icône près de l'horloge
+        ["TrayOpen"] = ("Ouvrir", "Open"),
+        ["TrayQuit"] = ("Quitter", "Quit"),
+        ["TrayConnected"] = ("connecté à {0}", "connected to {0}"),
+        ["TrayConnectedMany"] = ("{0} connexions actives", "{0} active connections"),
+        ["DisconnectAll"] = ("Tout déconnecter", "Disconnect all"),
+        ["OthersActive"] = (" · Autres connexions actives : {0}", " · Other active connections: {0}"),
+        ["TestNeedsIdle"] = ("Les tests se lancent quand aucune connexion n'est active", "Tests run only when no connection is active"),
+        ["TrayDisconnected"] = ("déconnecté", "disconnected"),
+        ["TrayConnecting"] = ("connexion…", "connecting…"),
+        ["TrayServiceDown"] = ("service injoignable", "service unreachable"),
+        ["TrayHidden"] = ("L'application reste disponible ici, près de l'horloge.", "The application stays available here, next to the clock."),
+        ["QuitConfirm"] = ("Des connexions VPN sont actives. Tout déconnecter et quitter ?", "VPN connections are active. Disconnect all and quit?"),
+        ["NotifyConnected"] = ("Connecté", "Connected"),
+        ["NotifyConnectedText"] = ("Tunnel actif vers « {0} ».", "Tunnel active to \"{0}\"."),
+        ["NotifyLost"] = ("Connexion coupée", "Connection lost"),
+        ["NotifyFailed"] = ("Échec de connexion", "Connection failed"),
+        ["PortableElevation"] = ("En version portable, l'application a besoin des droits administrateur pour créer la connexion VPN.\n\nPour ne plus avoir cette demande à chaque lancement, installe l'application avec install.ps1.",
+                                 "In the portable version, the application needs administrator rights to create the VPN connection.\n\nTo stop being asked at every launch, install the application with install.ps1."),
+        ["Error"] = ("Erreur", "Error"),
+
+        // Messages du ViewModel
+        ["ServiceJoined"] = ("Service FortiVpnClient joint", "Connected to the FortiVpnClient service"),
+        ["ServiceLost"] = ("Service FortiVpnClient injoignable", "FortiVpnClient service unreachable"),
+        ["ServiceProblemCause"] = ("le service FortiVpnClient ne répond pas", "the FortiVpnClient service does not respond"),
+        ["ServiceProblemAdvice"] = ("Démarre le service « FortiVpnClient » (services.msc) ou réinstalle l'application avec install.ps1.",
+                                    "Start the \"FortiVpnClient\" service (services.msc) or reinstall the application with install.ps1."),
+        ["ServiceStage"] = ("Service", "Service"),
+        // Application Linux (Avalonia)
+        ["ServiceProblemAdviceLinux"] = ("Démarre le service : sudo systemctl start fortivpnd. Si l'accès est refusé : sudo usermod -aG fortivpn $USER, puis ferme et rouvre ta session.",
+                                         "Start the service: sudo systemctl start fortivpnd. If access is denied: sudo usermod -aG fortivpn $USER, then log out and back in."),
+        ["VaultHintLinux"] = ("Gardés par le service dans /etc/fortivpnclient, lisible par root uniquement. L'application ne les relit jamais.",
+                              "Kept by the service in /etc/fortivpnclient, readable by root only. The application never reads them back."),
+        ["KeepRunningHint"] = ("Les connexions restent actives même si tu fermes l'application.",
+                               "Connections stay active even if you close the application."),
+        ["DeleteConfirmLinux"] = ("Supprimer la connexion « {0} » ?\n\nSa PSK et son mot de passe seront aussi effacés. Cette action est définitive.",
+                                  "Delete connection \"{0}\"?\n\nIts PSK and password will also be erased. This cannot be undone."),
+        ["Yes"] = ("Oui", "Yes"),
+        ["No"] = ("Non", "No"),
+        ["StatusLine"] = ("Statut : {0}", "Status: {0}"),
+        ["TrafficLine"] = ("Envoyé {0} Ko, reçu {1} Ko, IP interne {2}", "Sent {0} KB, received {1} KB, internal IP {2}"),
+        ["ProfilesUnreadable"] = ("Lecture des profils impossible : {0}", "Cannot read profiles: {0}"),
+        ["DeleteFailed"] = ("Suppression impossible : {0}", "Cannot delete: {0}"),
+        ["ServiceUnreachableCmd"] = ("Service injoignable : commande non envoyée", "Service unreachable: command not sent"),
+        ["Busy"] = ("Une connexion ou un test est déjà en cours", "A connection or a test is already running"),
+        ["PickProfile"] = ("Choisis ou crée une connexion d'abord", "Pick or create a connection first"),
+        ["SecretsUnreadable"] = ("Secrets illisibles : {0}", "Cannot read secrets: {0}"),
+    };
+
+    public static string F(string key, params object?[] args) => string.Format(T(key), args);
+}

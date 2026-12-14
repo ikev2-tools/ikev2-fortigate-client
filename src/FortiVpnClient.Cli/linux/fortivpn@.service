@@ -1,0 +1,39 @@
+[Unit]
+Description=FortiVpnClient - connexion VPN %I
+Documentation=file:/opt/fortivpnclient/LISEZMOI.txt
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/opt/fortivpnclient/fortivpn connect %I
+# Relance après une coupure ou un échec réseau ; pas après un refus d'identifiant/mot de passe/PSK
+# (code 4), pour ne pas verrouiller le compte à force d'essais.
+Restart=on-failure
+RestartSec=15
+RestartPreventExitStatus=4
+Environment=LANG=fr_FR.UTF-8
+Environment=DOTNET_NOLOGO=1
+
+# Durcissement : seul le droit de configurer le réseau est conservé
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+RuntimeDirectory=fortivpnclient
+RuntimeDirectoryMode=0700
+# Dossier partagé par toutes les connexions : ne pas le supprimer quand UNE connexion s'arrête
+RuntimeDirectoryPreserve=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_NETLINK AF_UNIX
+
+[Install]
+WantedBy=multi-user.target

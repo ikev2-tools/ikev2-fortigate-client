@@ -1,0 +1,32 @@
+# PKGBUILD Arch Linux — alternative au paquet .pkg.tar.gz déjà fourni.
+# Construit depuis l'archive binaire : place fortivpnclient-linux-x64.tar.gz à côté, puis : makepkg -si
+pkgname=fortivpnclient
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Client VPN IKEv2 pour FortiGate (interface graphique + service)"
+arch=('x86_64')
+url="https://github.com/ikev2-tools/ikev2-fortigate-client"
+license=('MIT')
+depends=('iproute2' 'fontconfig')
+install="arch.install"
+source=("fortivpnclient-linux-x64.tar.gz")
+sha256sums=('SKIP')
+options=('!strip')
+
+package() {
+    local src="$srcdir/fortivpnclient-linux-x64"
+    install -d -m0755 "$pkgdir/opt/fortivpnclient"
+    install -m0755 "$src/fortivpn" "$src/fortivpn-gui" "$pkgdir/opt/fortivpnclient/"
+    install -m0644 "$src/libHarfBuzzSharp.so" "$src/libSkiaSharp.so" "$src/LISEZMOI.txt" "$pkgdir/opt/fortivpnclient/"
+
+    install -d -m0755 "$pkgdir/usr/bin"
+    ln -s /opt/fortivpnclient/fortivpn "$pkgdir/usr/bin/fortivpn"
+    ln -s /opt/fortivpnclient/fortivpn-gui "$pkgdir/usr/bin/fortivpn-gui"
+
+    install -Dm0644 "$src/fortivpnd.service" "$pkgdir/usr/lib/systemd/system/fortivpnd.service"
+    install -Dm0644 "$src/fortivpn@.service" "$pkgdir/usr/lib/systemd/system/fortivpn@.service"
+    install -Dm0644 "$src/fortivpnclient.desktop" "$pkgdir/usr/share/applications/fortivpnclient.desktop"
+    install -Dm0644 "$src/fortivpnclient-autostart.desktop" "$pkgdir/etc/xdg/autostart/fortivpnclient.desktop"
+    install -Dm0644 "$src/fortivpnclient.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/fortivpnclient.png"
+    install -d -m0700 "$pkgdir/etc/fortivpnclient"
+}

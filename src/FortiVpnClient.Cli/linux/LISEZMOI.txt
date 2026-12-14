@@ -1,0 +1,72 @@
+FortiVpnClient pour Linux
+=========================
+
+Client VPN IKEv2 pour FortiGate (PSK + identifiant/mot de passe EAP-MSCHAPv2), même moteur que la
+version Windows : encapsulation UDP, TCP (« IPsec over TCP ») ou Auto, DNS automatique, plusieurs
+connexions en même temps.
+
+Prérequis : Linux 64 bits (x86-64) avec bureau graphique, systemd, /dev/net/tun, commande « ip »
+(iproute2), OpenSSL. Rien d'autre à installer : .NET est inclus.
+
+Installation
+------------
+    tar xzf fortivpnclient-linux-x64.tar.gz        (sans sudo)
+    cd fortivpnclient-linux-x64
+    sudo sh install.sh
+
+Puis FERME TA SESSION ET ROUVRE-LA (ou redémarre) : l'installation t'ajoute au groupe « fortivpn »,
+qui autorise l'application à piloter le VPN sans être administrateur.
+
+Application
+-----------
+Menu des applications > FortiVpnClient. Elle s'ouvre aussi près de l'horloge à chaque ouverture de
+session (cadenas rose = au moins une connexion établie).
+  - « + » : ajouter une connexion ; « Modifier », « Supprimer » ;
+  - choisir une connexion dans la liste, puis « Se connecter » ;
+  - pastille verte = connectée, orange = connexion en cours ; plusieurs connexions possibles ;
+  - thème (rose, sombre, clair) et langue (FR/EN) en bas à gauche.
+Fermer la fenêtre la garde près de l'horloge ; « Quitter » (menu de l'icône) ferme l'application.
+Les connexions restent actives même si l'application est fermée : elles sont tenues par le service
+fortivpnd. Sur GNOME, l'icône près de l'horloge demande l'extension « AppIndicator » ; sans elle,
+relance l'application depuis le menu pour retrouver la fenêtre.
+
+En ligne de commande (facultatif)
+---------------------------------
+    sudo fortivpn add                  ajoute une connexion (questions pas à pas)
+    sudo fortivpn list                 liste les connexions
+    sudo fortivpn connect <nom>        se connecte ; Ctrl+C pour se déconnecter proprement
+    sudo fortivpn status               état de toutes les connexions actives
+    sudo fortivpn disconnect <nom>     déconnecte (--all : toutes)
+    sudo fortivpn edit <nom>           modifie une connexion
+    sudo fortivpn remove <nom>         supprime une connexion et ses secrets
+Les connexions sont les mêmes que dans l'application.
+
+Connexion permanente sans application (serveur, démarrage automatique, reconnexion après coupure) :
+    sudo systemctl enable --now fortivpn@<nom>
+    sudo systemctl stop fortivpn@<nom>
+    journalctl -u fortivpn@<nom> -f              (journal en direct)
+Pour un nom avec des espaces : fortivpn@$(systemd-escape "Mon client")
+Ce service ne réessaie PAS après un refus d'identifiant, de mot de passe ou de PSK (évite le
+verrouillage du compte) : corrige la connexion puis relance-le.
+
+DNS
+---
+Les serveurs DNS envoyés par le FortiGate sont posés sur l'interface de la connexion (fortivpn0,
+fortivpn1...) via systemd-resolved (installé d'office sur Ubuntu, Fedora, Mint...), seulement s'ils
+sont joignables par le tunnel. Le DNS de ta connexion Internet n'est pas modifié ; tout est retiré à la
+déconnexion. Sans systemd-resolved, le VPN fonctionne mais les noms internes ne se résolvent pas.
+
+Sécurité
+--------
+- Connexions et secrets : /etc/fortivpnclient, lisible par root uniquement (dossier 700, fichiers 600),
+  comme /etc/wireguard. L'application ne relit jamais les secrets : le service s'en sert lui-même.
+- Le service fortivpnd ne répond qu'à root et aux membres du groupe « fortivpn » (vérifié par le noyau),
+  et l'application vérifie qu'elle parle bien à un service root.
+- Une interface par connexion, qui disparaît (avec son IP et ses routes) à la déconnexion. Un réseau
+  ne peut appartenir qu'à une seule connexion : s'il est déjà pris, il reste sur la première.
+- Les services systemd ne gardent que le droit de configurer le réseau.
+
+Désinstallation
+---------------
+    sudo sh install.sh --uninstall     (garde les connexions)
+    sudo sh install.sh --purge         (supprime aussi les connexions, leurs secrets et le groupe)

@@ -1,0 +1,11 @@
+<Project>
+
+  <!-- Toutes les sorties de compilation dans un seul dossier à la racine :
+       artifacts/bin/<projet>/<config>/ et artifacts/obj/<projet>/<config>/
+       au lieu d'un bin/ et d'un obj/ dans chaque projet. -->
+  <PropertyGroup>
+    <UseArtifactsOutput>true</UseArtifactsOutput>
+    <ArtifactsPath>$(MSBuildThisFileDirectory)artifacts</ArtifactsPath>
+  </PropertyGroup>
+
+</Project>

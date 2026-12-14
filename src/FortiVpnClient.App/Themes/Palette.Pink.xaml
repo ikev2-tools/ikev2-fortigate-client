@@ -1,0 +1,46 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Palette ROSE (thème par défaut). Mêmes clés dans Palette.Dark.xaml et Palette.Light.xaml.
+         « Rose* » = couleur d'accent du thème. -->
+    <Color x:Key="RoseColor">#E0457B</Color>
+    <Color x:Key="RoseDarkColor">#C2185B</Color>
+    <Color x:Key="RoseDeepColor">#9E1450</Color>
+    <Color x:Key="RoseLightColor">#F8BBD0</Color>
+
+    <SolidColorBrush x:Key="Rose" Color="{StaticResource RoseColor}"/>
+    <SolidColorBrush x:Key="RoseDark" Color="{StaticResource RoseDarkColor}"/>
+    <SolidColorBrush x:Key="RoseDeep" Color="{StaticResource RoseDeepColor}"/>
+    <SolidColorBrush x:Key="RoseLight" Color="{StaticResource RoseLightColor}"/>
+    <SolidColorBrush x:Key="RoseMist" Color="#FDECF2"/>      <!-- survol, sélection douce -->
+    <SolidColorBrush x:Key="Blush" Color="#FFF6F9"/>         <!-- fond de fenêtre -->
+    <SolidColorBrush x:Key="Sidebar" Color="#FCE4EC"/>       <!-- barre latérale -->
+    <SolidColorBrush x:Key="Card" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBorder" Color="#F6D3E0"/>
+    <SolidColorBrush x:Key="Ink" Color="#3B1F2B"/>           <!-- texte principal -->
+    <SolidColorBrush x:Key="InkSoft" Color="#8A6575"/>       <!-- texte secondaire -->
+    <SolidColorBrush x:Key="Disabled" Color="#D9C3CC"/>
+
+    <!-- États (gardent un sens universel : vert = connecté, ambre = en cours, gris = déconnecté) -->
+    <SolidColorBrush x:Key="StateOff" Color="#C9AEBB"/>
+    <SolidColorBrush x:Key="StateBusy" Color="#F0A23B"/>
+    <SolidColorBrush x:Key="StateOn" Color="#2EAD78"/>
+    <SolidColorBrush x:Key="ErrorBack" Color="#FDECEC"/>
+    <SolidColorBrush x:Key="ErrorBorder" Color="#D9534F"/>
+    <SolidColorBrush x:Key="WarnBack" Color="#FFF4E0"/>
+    <SolidColorBrush x:Key="WarnBorder" Color="#E09A2B"/>
+
+    <LinearGradientBrush x:Key="RoseGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#F06292" Offset="0"/>
+        <GradientStop Color="#D81B60" Offset="1"/>
+    </LinearGradientBrush>
+
+
+    <DropShadowEffect x:Key="SoftShadow" BlurRadius="18" ShadowDepth="2" Direction="270"
+                      Color="#C2185B" Opacity="0.12"/>
+
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>       <!-- champs, boutons secondaires -->
+    <SolidColorBrush x:Key="ItemHover" Color="#FFF0F5"/>     <!-- survol d'une connexion -->
+    <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>      <!-- texte sur le bouton principal -->
+
+</ResourceDictionary>

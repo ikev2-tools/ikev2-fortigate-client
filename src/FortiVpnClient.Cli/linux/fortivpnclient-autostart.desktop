@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=FortiVpnClient
+Comment=Icône VPN près de l'horloge
+Exec=/opt/fortivpnclient/fortivpn-gui --tray
+Icon=fortivpnclient
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

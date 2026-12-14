@@ -1,0 +1,31 @@
+FortiVpnClient — paquets Linux
+==============================
+
+Deux paquets natifs, installés par le gestionnaire de paquets (pas de script) :
+
+Debian / Ubuntu / Mint
+----------------------
+    sudo apt install ./fortivpnclient_1.0.0_amd64.deb
+  (ou : sudo dpkg -i fortivpnclient_1.0.0_amd64.deb ; sudo apt -f install)
+
+Arch Linux / Manjaro / EndeavourOS
+----------------------------------
+    sudo pacman -U fortivpnclient-1.0.0-1-x86_64.pkg.tar.gz
+  (pacman peut afficher un avertissement « pas de .MTREE » : c'est normal pour un
+   paquet pré-construit, l'installation se fait quand même.)
+
+Après l'installation (les deux)
+-------------------------------
+- Le service « fortivpnd » démarre tout seul.
+- FERME ta session et rouvre-la : tu as été ajouté au groupe « fortivpn » (nécessaire
+  pour piloter le VPN sans être root). Sur Arch, ajoute-toi d'abord :
+      sudo usermod -aG fortivpn $USER
+- Ouvre « FortiVpnClient » depuis le menu des applications.
+
+Désinstallation
+---------------
+    Debian : sudo apt remove fortivpnclient   (ou « purge » pour effacer les connexions)
+    Arch   : sudo pacman -R fortivpnclient
+
+Prérequis : Linux 64 bits, systemd, /dev/net/tun, iproute2, fontconfig (tirés
+automatiquement par le paquet). .NET est inclus dans les binaires.

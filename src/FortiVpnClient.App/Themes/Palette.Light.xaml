@@ -1,0 +1,39 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <!-- Palette CLAIRE : blanc et gris neutres, accent bleu calme.
+         Mêmes clés que Palette.Pink.xaml. « Rose* » = couleur d'accent (ici bleue). -->
+    <SolidColorBrush x:Key="Rose" Color="#2F6FEB"/>
+    <SolidColorBrush x:Key="RoseDark" Color="#1F5BD1"/>
+    <SolidColorBrush x:Key="RoseDeep" Color="#1A4BAF"/>
+    <SolidColorBrush x:Key="RoseLight" Color="#C3D5FA"/>
+    <SolidColorBrush x:Key="RoseMist" Color="#EAF1FE"/>
+    <SolidColorBrush x:Key="Blush" Color="#F4F6F9"/>         <!-- fond de fenêtre -->
+    <SolidColorBrush x:Key="Sidebar" Color="#EBEEF3"/>       <!-- barre latérale -->
+    <SolidColorBrush x:Key="Card" Color="#FFFFFF"/>
+    <SolidColorBrush x:Key="CardBorder" Color="#DFE4EB"/>
+    <SolidColorBrush x:Key="Ink" Color="#1F2933"/>           <!-- texte principal -->
+    <SolidColorBrush x:Key="InkSoft" Color="#667383"/>       <!-- texte secondaire -->
+    <SolidColorBrush x:Key="Disabled" Color="#C5CCD6"/>
+
+    <SolidColorBrush x:Key="StateOff" Color="#AEB6C2"/>
+    <SolidColorBrush x:Key="StateBusy" Color="#F0A23B"/>
+    <SolidColorBrush x:Key="StateOn" Color="#2EAD78"/>
+    <SolidColorBrush x:Key="ErrorBack" Color="#FDECEC"/>
+    <SolidColorBrush x:Key="ErrorBorder" Color="#D9534F"/>
+    <SolidColorBrush x:Key="WarnBack" Color="#FFF4E0"/>
+    <SolidColorBrush x:Key="WarnBorder" Color="#E09A2B"/>
+
+    <LinearGradientBrush x:Key="RoseGradient" StartPoint="0,0" EndPoint="1,1">
+        <GradientStop Color="#4C8DF6" Offset="0"/>
+        <GradientStop Color="#2457D6" Offset="1"/>
+    </LinearGradientBrush>
+
+    <DropShadowEffect x:Key="SoftShadow" BlurRadius="18" ShadowDepth="2" Direction="270"
+                      Color="#1F2933" Opacity="0.08"/>
+
+    <SolidColorBrush x:Key="Surface" Color="#FFFFFF"/>       <!-- champs, boutons secondaires -->
+    <SolidColorBrush x:Key="ItemHover" Color="#F1F4F8"/>     <!-- survol d'une connexion -->
+    <SolidColorBrush x:Key="OnAccent" Color="#FFFFFF"/>      <!-- texte sur le bouton principal -->
+
+</ResourceDictionary>

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=FortiVpnClient
+GenericName=VPN
+Comment=Client VPN IKEv2 pour FortiGate
+Comment[en]=IKEv2 VPN client for FortiGate
+Exec=/opt/fortivpnclient/fortivpn-gui
+Icon=fortivpnclient
+Terminal=false
+Categories=Network;Security;
+Keywords=VPN;FortiGate;IPsec;IKEv2;
+StartupWMClass=fortivpn-gui

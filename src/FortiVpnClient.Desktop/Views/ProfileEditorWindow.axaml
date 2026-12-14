@@ -1,0 +1,84 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:FortiVpnClient.Desktop.Localization"
+        xmlns:t="using:FortiVpnClient.Desktop.Themes"
+        x:Class="FortiVpnClient.Desktop.Views.ProfileEditorWindow"
+        Title="FortiVpnClient" Width="520" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/FortiVpnClient.png"
+        Background="{DynamicResource Blush}" Foreground="{DynamicResource Ink}">
+
+    <StackPanel Margin="24,22,24,22">
+        <!-- En-tête -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
+                <Path Classes="icon" Data="{x:Static t:Icons.Network}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+            </Border>
+            <TextBlock x:Name="HeaderText" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}"
+                       VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+
+        <!-- Connexion -->
+        <Border Classes="card" CornerRadius="18" Padding="20,6,20,18" Margin="0,10,0,0">
+            <StackPanel>
+                <TextBlock Classes="label" l:L.Key="Name"/>
+                <TextBox x:Name="NameBox" MaxLength="64"/>
+
+                <TextBlock Classes="label" l:L.Key="Server"/>
+                <TextBox x:Name="ServerBox" MaxLength="253"/>
+                <TextBlock Classes="hint" l:L.Key="ServerHint"/>
+
+                <TextBlock Classes="label" l:L.Key="Identity"/>
+                <TextBox x:Name="IdentityBox" MaxLength="128"/>
+
+                <TextBlock Classes="label" l:L.Key="RemoteNetworks"/>
+                <TextBox x:Name="SubnetsBox" AcceptsReturn="True" Height="58" TextWrapping="NoWrap"/>
+                <TextBlock Classes="hint" l:L.Key="RemoteNetworksHint"/>
+
+                <TextBlock Classes="label" l:L.Key="Encapsulation"/>
+                <StackPanel Orientation="Horizontal">
+                    <Border Classes="segments" VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="UdpButton" Classes="segment" Content="UDP" Click="Transport_Click" Tag="Udp" Padding="14,5"/>
+                            <Button x:Name="TcpButton" Classes="segment" Content="TCP" Click="Transport_Click" Tag="Tcp" Padding="14,5"/>
+                            <Button x:Name="AutoButton" Classes="segment" Content="Auto" Click="Transport_Click" Tag="Auto" Padding="14,5"/>
+                        </StackPanel>
+                    </Border>
+                    <StackPanel x:Name="TcpPortPanel" Orientation="Horizontal" Margin="16,0,0,0" VerticalAlignment="Center">
+                        <TextBlock l:L.Key="TcpPort" VerticalAlignment="Center" FontWeight="SemiBold" FontSize="13" Margin="0,0,8,0"/>
+                        <TextBox x:Name="TcpPortBox" Width="80" MaxLength="5"/>
+                    </StackPanel>
+                </StackPanel>
+                <TextBlock x:Name="TransportHint" Classes="hint"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Secrets -->
+        <Border Classes="card" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0" Spacing="8">
+                    <Path Classes="icon" Data="{x:Static t:Icons.LockClosed}" Width="13" Height="13"/>
+                    <TextBlock l:L.Key="Secrets" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource RoseDeep}"/>
+                </StackPanel>
+
+                <TextBlock Classes="label" l:L.Key="Psk"/>
+                <TextBox x:Name="PskBox" PasswordChar="•" RevealPassword="False"/>
+
+                <TextBlock Classes="label" l:L.Key="Password"/>
+                <TextBox x:Name="PasswordBox" PasswordChar="•" RevealPassword="False"/>
+                <TextBlock x:Name="KeepSecretsHint" Classes="hint" IsVisible="False" l:L.Key="KeepSecretsHint"/>
+                <TextBlock x:Name="VaultHint" Classes="hint"/>
+            </StackPanel>
+        </Border>
+
+        <!-- Erreurs de saisie -->
+        <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
+                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" IsVisible="False">
+            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+        </Border>
+
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0" Spacing="10">
+            <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
+            <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Padding="24,9" FontSize="14" Click="Save_Click" l:L.Key="Save"/>
+        </StackPanel>
+    </StackPanel>
+</Window>

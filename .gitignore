@@ -425,6 +425,8 @@ test-results/
 # Mac bundle stuff
 *.dmg
 *.app
+# Exception : le projet WPF s'appelle FortiVpnClient.App (sinon tout le code source est ignoré)
+!FortiVpnClient.App/
 
 # content below from: https://github.com/github/gitignore/blob/master/Global/macOS.gitignore
 # General
@@ -482,3 +484,26 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Notes personnelles : décrivent le site (serveur, identifiant, réseaux). Restent en local, jamais dans Git.
+/CONTEXT.md
+/docs/archive/
+
+# Version publiée (publish.ps1)
+/dist/
+
+# Étage de paquets Linux (binaires régénérés par publish.ps1)
+/build/
+
+# Réglages locaux de Claude Code
+/.claude/
+
+# Ne jamais publier de configuration ni de secret de connexion
+*.fvpn
+*.conf
+*.bin
+*.pfx
+*.p12
+*.pem
+*.key
+settings.json
