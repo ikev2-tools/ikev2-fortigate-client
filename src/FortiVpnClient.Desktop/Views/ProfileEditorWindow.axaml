@@ -59,6 +59,35 @@
             </StackPanel>
         </Border>
 
+        <!-- Chiffrement : doit correspondre à la Phase 1 / Phase 2 du FortiGate -->
+        <Border Classes="card" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0" Spacing="8">
+                    <Path Classes="icon" Data="{x:Static t:Icons.ShieldSmall}" Width="13" Height="13"/>
+                    <TextBlock l:L.Key="Algorithms" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource RoseDeep}"/>
+                </StackPanel>
+
+                <TextBlock l:L.Key="Phase1Ike" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}" Margin="0,14,0,0"/>
+                <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto,Auto,Auto">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" l:L.Key="EncryptionAlgo"/>
+                    <ComboBox Grid.Row="1" Grid.Column="0" x:Name="IkeEncryptionBox"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" l:L.Key="HashPrf"/>
+                    <ComboBox Grid.Row="1" Grid.Column="2" x:Name="IkeHashBox"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Classes="label" l:L.Key="DhGroupLabel"/>
+                    <ComboBox Grid.Row="3" Grid.Column="0" x:Name="DhGroupBox"/>
+                </Grid>
+
+                <TextBlock l:L.Key="Phase2Esp" FontSize="12" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}" Margin="0,18,0,0"/>
+                <Grid ColumnDefinitions="*,12,*" RowDefinitions="Auto,Auto">
+                    <TextBlock Grid.Row="0" Grid.Column="0" Classes="label" l:L.Key="EncryptionAlgo"/>
+                    <ComboBox Grid.Row="1" Grid.Column="0" x:Name="EspEncryptionBox" SelectionChanged="EspEncryption_Changed"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Classes="label" l:L.Key="IntegrityAlgo"/>
+                    <ComboBox Grid.Row="1" Grid.Column="2" x:Name="EspIntegrityBox"/>
+                </Grid>
+                <TextBlock Classes="hint" Margin="2,10,0,0" l:L.Key="AlgorithmsHint"/>
+            </StackPanel>
+        </Border>
+
         <!-- Secrets -->
         <Border Classes="card" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0">
             <StackPanel>

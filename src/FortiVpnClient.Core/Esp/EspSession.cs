@@ -7,17 +7,19 @@ using FortiVpnClient.Core.Localization;
 
 namespace FortiVpnClient.Core.Esp;
 
-// Paquets ESP (RFC 4303) : AES-256-CBC + HMAC-SHA2-256-128, sans ESN, anti-rejeu sur 64 positions
+// Paquets ESP (RFC 4303), sans ESN, anti-rejeu sur 64 positions :
+// - AES-CBC + HMAC (RFC 3602 / 4868) : SPI | Seq | IV (16) | chiffré | ICV tronqué
+// - AES-GCM (RFC 4106) : SPI | Seq | IV (8) | chiffré | tag (16), données associées = SPI | Seq
 public sealed class EspSession
 {
-    private const int IvLen = 16;
-    private const int IcvLen = 16;
-    private const int BlockLen = 16;
     private const byte NextHeaderIpv4 = 4;
 
     private readonly uint _spiOut;
     private readonly uint _spiIn;
     private readonly byte[] _encOut, _intOut, _encIn, _intIn;
+    private readonly bool _aead;
+    private readonly IntegrityAlgorithm _integ;
+    private readonly int _ivLen, _icvLen, _align;
     private readonly object _lock = new();
     private uint _seqOut;
     private uint _seqInHighest;
@@ -36,9 +38,14 @@ public sealed class EspSession
         _intOut = k.IntegInitToResp;
         _encIn = k.EncrRespToInit;
         _intIn = k.IntegRespToInit;
+        _aead = CryptoAlgorithms.IsAead(k.Suite.Encryption);
+        _integ = k.Suite.Integrity;
+        _ivLen = _aead ? CryptoAlgorithms.GcmIvLength : CryptoAlgorithms.CbcIvLength;
+        _icvLen = _aead ? CryptoAlgorithms.GcmTagLength : CryptoAlgorithms.IcvLength(_integ);
+        _align = _aead ? 4 : CryptoAlgorithms.AesBlock;   // GCM : alignement sur 4 octets seulement
     }
 
-    // Paquet IP complet -> paquet ESP (SPI | Seq | IV | chiffré | ICV)
+    // Paquet IP complet -> paquet ESP
     public byte[] Encrypt(byte[] ip)
     {
         uint seq;
@@ -50,8 +57,8 @@ public sealed class EspSession
             seq = ++_seqOut;
         }
 
-        // Padding : le total (données + padding + 2 octets de fin) est un multiple de 16
-        int padLen = (BlockLen - (ip.Length + 2) % BlockLen) % BlockLen;
+        // Padding : le total (données + padding + 2 octets de fin) est aligné sur le bloc
+        int padLen = (_align - (ip.Length + 2) % _align) % _align;
         byte[] plain = new byte[ip.Length + padLen + 2];
         ip.CopyTo(plain, 0);
         for (int i = 0; i < padLen; i++)
@@ -59,24 +66,34 @@ public sealed class EspSession
         plain[^2] = (byte)padLen;
         plain[^1] = NextHeaderIpv4;
 
-        byte[] iv = RandomNumberGenerator.GetBytes(IvLen);
-        byte[] cipher = AesCbc(_encOut, iv, plain, encrypt: true);
-
-        byte[] pkt = new byte[8 + IvLen + cipher.Length + IcvLen];
+        byte[] pkt = new byte[8 + _ivLen + plain.Length + _icvLen];
         BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(0), _spiOut);
         BinaryPrimitives.WriteUInt32BigEndian(pkt.AsSpan(4), seq);
-        iv.CopyTo(pkt, 8);
-        cipher.CopyTo(pkt, 8 + IvLen);
+        var p = pkt.AsSpan();
 
-        int icvOff = pkt.Length - IcvLen;
-        HMACSHA256.HashData(_intOut, pkt.AsSpan(0, icvOff)).AsSpan(0, IcvLen).CopyTo(pkt.AsSpan(icvOff));
+        if (_aead)
+        {
+            // IV unique par paquet sans aléa : le numéro de séquence (jamais réutilisé avec cette clé)
+            BinaryPrimitives.WriteUInt64BigEndian(p.Slice(8, 8), seq);
+            CryptoAlgorithms.GcmSeal(_encOut, p.Slice(8, 8), plain,
+                p.Slice(16, plain.Length), p.Slice(16 + plain.Length, _icvLen), p[..8]);
+        }
+        else
+        {
+            byte[] iv = RandomNumberGenerator.GetBytes(_ivLen);
+            iv.CopyTo(pkt, 8);
+            CryptoAlgorithms.AesCbc(_encOut, iv, plain, encrypt: true).CopyTo(pkt, 8 + _ivLen);
+            int icvOff = pkt.Length - _icvLen;
+            CryptoAlgorithms.Icv(_integ, _intOut, p[..icvOff]).CopyTo(pkt, icvOff);
+        }
         return pkt;
     }
 
     // Paquet ESP entrant -> paquet IP, ou null si rejeté (mauvais SPI, ICV invalide, rejeu, format)
     public byte[]? Decrypt(byte[] pkt)
     {
-        if (pkt.Length < 8 + IvLen + BlockLen + IcvLen)
+        int minCipher = _aead ? 4 : CryptoAlgorithms.AesBlock;
+        if (pkt.Length < 8 + _ivLen + minCipher + _icvLen)
         {
             RejectedFormat++;
             return null;
@@ -89,15 +106,41 @@ public sealed class EspSession
         }
 
         uint seq = BinaryPrimitives.ReadUInt32BigEndian(pkt.AsSpan(4));
-        int icvOff = pkt.Length - IcvLen;
-
-        byte[] expected = HMACSHA256.HashData(_intIn, pkt.AsSpan(0, icvOff)).AsSpan(0, IcvLen).ToArray();
-        if (!CryptographicOperations.FixedTimeEquals(expected, pkt.AsSpan(icvOff)))
+        int icvOff = pkt.Length - _icvLen;
+        int cipherLen = icvOff - 8 - _ivLen;
+        if (cipherLen % _align != 0)
         {
-            RejectedIcv++;
+            RejectedFormat++;
             return null;
         }
 
+        byte[] plain;
+        if (_aead)
+        {
+            plain = new byte[cipherLen];
+            try
+            {
+                CryptoAlgorithms.GcmOpen(_encIn, pkt.AsSpan(8, _ivLen), pkt.AsSpan(8 + _ivLen, cipherLen),
+                    pkt.AsSpan(icvOff), plain, pkt.AsSpan(0, 8));
+            }
+            catch (CryptographicException)
+            {
+                RejectedIcv++;
+                return null;
+            }
+        }
+        else
+        {
+            byte[] expected = CryptoAlgorithms.Icv(_integ, _intIn, pkt.AsSpan(0, icvOff));
+            if (!CryptographicOperations.FixedTimeEquals(expected, pkt.AsSpan(icvOff)))
+            {
+                RejectedIcv++;
+                return null;
+            }
+            plain = null!;
+        }
+
+        // Fenêtre anti-rejeu mise à jour seulement après vérification de l'authenticité
         lock (_lock)
         {
             if (!ReplayCheckAndUpdate(seq))
@@ -107,15 +150,9 @@ public sealed class EspSession
             }
         }
 
-        byte[] iv = pkt[8..(8 + IvLen)];
-        byte[] cipher = pkt[(8 + IvLen)..icvOff];
-        if (cipher.Length % BlockLen != 0)
-        {
-            RejectedFormat++;
-            return null;
-        }
+        if (!_aead)
+            plain = CryptoAlgorithms.AesCbc(_encIn, pkt[8..(8 + _ivLen)], pkt[(8 + _ivLen)..icvOff], encrypt: false);
 
-        byte[] plain = AesCbc(_encIn, iv, cipher, encrypt: false);
         int padLen = plain[^2];
         if (plain[^1] != NextHeaderIpv4 || padLen + 2 > plain.Length)
         {
@@ -151,16 +188,5 @@ public sealed class EspSession
 
         _window |= bit;
         return true;
-    }
-
-    private static byte[] AesCbc(byte[] key, byte[] iv, byte[] data, bool encrypt)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.None;
-        using var transform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor();
-        return transform.TransformFinalBlock(data, 0, data.Length);
     }
 }

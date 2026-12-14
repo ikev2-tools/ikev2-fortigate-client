@@ -6,20 +6,26 @@ using FortiVpnClient.Core.Localization;
 
 namespace FortiVpnClient.Core.Ike;
 
-// Clés de la Child SA ESP (RFC 7296, section 2.17). Sans PFS : KEYMAT = prf+(SK_d, Ni | Nr)
+// Clés de la Child SA ESP (RFC 7296, section 2.17). Sans PFS : KEYMAT = prf+(SK_d, Ni | Nr).
+// Clé de chiffrement : clé AES (+ 4 octets de sel en GCM). Clé d'intégrité : vide en GCM.
 public sealed record ChildSaKeys(
-    byte[] EncrInitToResp,   // AES-256 : initiateur -> répondeur (sortant pour nous)
-    byte[] IntegInitToResp,  // HMAC-SHA256 : initiateur -> répondeur
-    byte[] EncrRespToInit,   // AES-256 : répondeur -> initiateur (entrant pour nous)
-    byte[] IntegRespToInit,  // HMAC-SHA256 : répondeur -> initiateur
+    byte[] EncrInitToResp,   // initiateur -> répondeur (sortant pour nous)
+    byte[] IntegInitToResp,
+    byte[] EncrRespToInit,   // répondeur -> initiateur (entrant pour nous)
+    byte[] IntegRespToInit,
     uint ResponderSpi,       // SPI choisi par le FortiGate (utilisé dans nos paquets sortants)
-    uint InitiatorSpi);      // SPI que nous avons proposé (attendu dans les paquets entrants)
+    uint InitiatorSpi)       // SPI que nous avons proposé (attendu dans les paquets entrants)
+{
+    public EspSuite Suite { get; init; } = EspSuite.Default;
+}
 
 public static class IkeChildSa
 {
     public static ChildSaKeys Derive(
-        IkeKeyMaterial keys, byte[] nonceI, byte[] nonceR, byte[] responderSaBody, uint initiatorSpi)
+        IkeKeyMaterial keys, byte[] nonceI, byte[] nonceR, byte[] responderSaBody, uint initiatorSpi,
+        EspSuite? suite = null)
     {
+        suite ??= EspSuite.Default;
         if (responderSaBody.Length < 12)
             throw new InvalidDataException(Loc.T("SA de la Child SA trop courte.", "Child SA proposal too short."));
         if (responderSaBody[5] != 3 || responderSaBody[6] != 4)
@@ -27,14 +33,16 @@ public static class IkeChildSa
                                                  "The Child SA is not an ESP SA with a 4-byte SPI."));
 
         uint spi = BinaryPrimitives.ReadUInt32BigEndian(responderSaBody.AsSpan(8));
-        CheckChosenTransforms(responderSaBody);
+        CheckChosenTransforms(responderSaBody, suite);
 
-        byte[] keymat = IkeKeyDerivation.PrfPlus(keys.SkD, Concat(nonceI, nonceR), 128);
+        int enc = CryptoAlgorithms.EncrKeyMaterialLength(suite.Encryption);
+        int integ = CryptoAlgorithms.IsAead(suite.Encryption) ? 0 : CryptoAlgorithms.HashLength(suite.Integrity);
+        byte[] keymat = IkeKeyDerivation.PrfPlus(keys.Suite.Hash, keys.SkD, Concat(nonceI, nonceR), 2 * (enc + integ));
         try
         {
-            return new ChildSaKeys(
-                keymat[0..32], keymat[32..64], keymat[64..96], keymat[96..128],
-                spi, initiatorSpi);
+            int o = 0;
+            byte[] Take(int n) { var r = keymat[o..(o + n)]; o += n; return r; }
+            return new ChildSaKeys(Take(enc), Take(integ), Take(enc), Take(integ), spi, initiatorSpi) { Suite = suite };
         }
         finally
         {
@@ -42,14 +50,16 @@ public static class IkeChildSa
         }
     }
 
-    // Le FortiGate doit avoir retenu exactement ce qu'on a proposé : AES-CBC 256, HMAC-SHA2-256-128,
+    // Le FortiGate doit avoir retenu exactement ce qu'on a proposé : chiffrement et intégrité choisis,
     // pas d'ESN, et aucun groupe DH (les clés sont dérivées sans PFS). Sinon, les clés seraient fausses
     // ou plus faibles que prévu : on refuse.
-    internal static void CheckChosenTransforms(byte[] sa)
+    internal static void CheckChosenTransforms(byte[] sa, EspSuite? suite = null)
     {
+        suite ??= EspSuite.Default;
+        bool aead = CryptoAlgorithms.IsAead(suite.Encryption);
         int count = sa[7];
         int t = 8 + sa[6];
-        bool encr = false, integ = false;
+        bool encr = false, integ = aead;
         for (int i = 0; i < count; i++)
         {
             if (t + 8 > sa.Length)
@@ -62,21 +72,22 @@ public static class IkeChildSa
             int? keyBits = len >= 12 && BinaryPrimitives.ReadUInt16BigEndian(sa.AsSpan(t + 8)) == 0x800E
                 ? BinaryPrimitives.ReadUInt16BigEndian(sa.AsSpan(t + 10)) : null;
 
-            switch (type)
+            bool ok = type switch
             {
-                case 1 when id == 12 && keyBits == 256: encr = true; break;   // ENCR_AES_CBC 256
-                case 3 when id == 12: integ = true; break;                    // AUTH_HMAC_SHA2_256_128
-                case 5 when id == 0: break;                                   // pas d'ESN
-                default:
-                    throw new InvalidDataException(
-                        Loc.T($"Le FortiGate a choisi pour le tunnel un algorithme non proposé (type {type}, id {id}).",
-                              $"The FortiGate chose an algorithm that was not proposed for the tunnel (type {type}, id {id})."));
-            }
+                1 => !encr && id == CryptoAlgorithms.EncrId(suite.Encryption) && keyBits == CryptoAlgorithms.KeyBits(suite.Encryption) && (encr = true),
+                3 => aead ? id == 0 : !integ && id == CryptoAlgorithms.IntegId(suite.Integrity) && (integ = true),
+                5 => id == 0,   // pas d'ESN
+                _ => false,
+            };
+            if (!ok)
+                throw new InvalidDataException(
+                    Loc.T($"Le FortiGate a choisi pour le tunnel un algorithme non proposé (type {type}, id {id}).",
+                          $"The FortiGate chose an algorithm that was not proposed for the tunnel (type {type}, id {id})."));
             t += len;
         }
         if (!encr || !integ)
-            throw new InvalidDataException(Loc.T("Le FortiGate n'a pas retenu AES-256-CBC et HMAC-SHA2-256 pour le tunnel.",
-                                                 "The FortiGate did not select AES-256-CBC and HMAC-SHA2-256 for the tunnel."));
+            throw new InvalidDataException(Loc.T($"Le FortiGate n'a pas retenu {suite} pour le tunnel.",
+                                                 $"The FortiGate did not select {suite} for the tunnel."));
     }
 
     public static void Wipe(ChildSaKeys k)

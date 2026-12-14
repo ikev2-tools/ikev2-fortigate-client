@@ -37,6 +37,7 @@
     <Compile Include="..\FortiVpnClient.App\Localization\Tr.cs" Link="Shared\Tr.cs" />
     <Compile Include="..\FortiVpnClient.App\Settings\UserSettings.cs" Link="Shared\UserSettings.cs" />
     <Compile Include="..\FortiVpnClient.App\ViewModels\ProfileEntry.cs" Link="Shared\ProfileEntry.cs" />
+    <Compile Include="..\FortiVpnClient.App\ViewModels\AlgorithmChoice.cs" Link="Shared\AlgorithmChoice.cs" />
     <Compile Include="..\FortiVpnClient.App\Updates\UpdateMonitor.cs" Link="Shared\UpdateMonitor.cs" />
   </ItemGroup>
 

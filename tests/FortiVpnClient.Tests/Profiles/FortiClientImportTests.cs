@@ -65,12 +65,33 @@ public class FortiClientImportTests
     }
 
     [Fact]
-    public void Warns_On_Different_Crypto_And_DhGroup()
+    public void Takes_Supported_Crypto_And_DhGroup_From_The_File()
     {
-        var r = FortiClientImport.Parse(Doc(Conn("Site", "2", "192.0.2.5", proposal: "AES128|SHA1", dh: "14;")));
-        var w = r.Connections[0].Warnings;
-        Assert.Contains(w, x => x.Contains("AES128", StringComparison.OrdinalIgnoreCase));
-        Assert.Contains(w, x => x.Contains("14"));
+        var r = FortiClientImport.Parse(Doc(Conn("Site", "2", "192.0.2.5", proposal: "AES128|SHA1", dh: "15;14;")));
+        var c = r.Connections[0];
+        Assert.Equal(FortiVpnClient.Core.Ike.EncryptionAlgorithm.Aes128Cbc, c.Profile.IkeEncryption);
+        Assert.Equal(FortiVpnClient.Core.Ike.IntegrityAlgorithm.Sha1, c.Profile.IkeHash);
+        Assert.Equal(FortiVpnClient.Core.Ike.DhGroup.Modp3072, c.Profile.DhGroup);
+        Assert.DoesNotContain(c.Warnings, x => x.Contains("AES128", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public void Gcm_Proposal_Is_Recognised()
+    {
+        var r = FortiClientImport.Parse(Doc(Conn("Site", "2", "192.0.2.5", proposal: "AES256GCM|PRFSHA384", dh: "20;")));
+        var p = r.Connections[0].Profile;
+        Assert.Equal(FortiVpnClient.Core.Ike.EncryptionAlgorithm.Aes256Gcm, p.IkeEncryption);
+        Assert.Equal(FortiVpnClient.Core.Ike.IntegrityAlgorithm.Sha384, p.IkeHash);
+    }
+
+    [Fact]
+    public void Warns_On_Unsupported_Crypto_And_DhGroup()
+    {
+        var r = FortiClientImport.Parse(Doc(Conn("Site", "2", "192.0.2.5", proposal: "3DES|MD5", dh: "5;")));
+        var c = r.Connections[0];
+        Assert.Contains(c.Warnings, x => x.Contains("3DES", StringComparison.OrdinalIgnoreCase));
+        Assert.Contains(c.Warnings, x => x.Contains("5"));
+        Assert.Equal(FortiVpnClient.Core.Ike.IkeSuite.Default, c.Profile.GetIkeSuite());
     }
 
     [Fact]

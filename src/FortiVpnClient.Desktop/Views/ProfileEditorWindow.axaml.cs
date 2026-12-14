@@ -2,6 +2,8 @@ using System.Text;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using FortiVpnClient.App.Localization;
+using FortiVpnClient.App.ViewModels;
+using FortiVpnClient.Core.Ike;
 using FortiVpnClient.Core.Profiles;
 using FortiVpnClient.Desktop.ViewModels;
 
@@ -42,6 +44,7 @@ public partial class ProfileEditorWindow : Window
         }
         VaultHint.Text = Tr.T(DesktopViewModel.ServerSideProfiles ? "VaultHintLinux" : "VaultHint");
         UpdateTransport();
+        LoadAlgorithms(existing ?? new VpnProfile());
 
         // Jamais plus haute que l'écran : sur un portable, les cartes défilent et les boutons restent visibles.
         // Estimation tout de suite (écran principal), puis correction d'après l'écran réel une fois ouverte.
@@ -86,6 +89,39 @@ public partial class ProfileEditorWindow : Window
         });
     }
 
+    // Listes des algorithmes ; nouvelle connexion : valeurs par défaut de VpnProfile
+    private readonly List<AlgorithmChoice<EncryptionAlgorithm>> _ikeEncryptions = AlgorithmChoices.Encryptions();
+    private readonly List<AlgorithmChoice<IntegrityAlgorithm>> _ikeHashes = AlgorithmChoices.Hashes();
+    private readonly List<AlgorithmChoice<DhGroup>> _groups = AlgorithmChoices.Groups();
+    private readonly List<AlgorithmChoice<EncryptionAlgorithm>> _espEncryptions = AlgorithmChoices.Encryptions();
+    private readonly List<AlgorithmChoice<IntegrityAlgorithm>> _espIntegrities = AlgorithmChoices.Hashes();
+
+    private void LoadAlgorithms(VpnProfile p)
+    {
+        IkeEncryptionBox.ItemsSource = _ikeEncryptions;
+        IkeHashBox.ItemsSource = _ikeHashes;
+        DhGroupBox.ItemsSource = _groups;
+        EspEncryptionBox.ItemsSource = _espEncryptions;
+        EspIntegrityBox.ItemsSource = _espIntegrities;
+
+        IkeEncryptionBox.SelectedIndex = AlgorithmChoices.IndexOf(_ikeEncryptions, p.IkeEncryption);
+        IkeHashBox.SelectedIndex = AlgorithmChoices.IndexOf(_ikeHashes, p.IkeHash);
+        DhGroupBox.SelectedIndex = AlgorithmChoices.IndexOf(_groups, p.DhGroup);
+        EspEncryptionBox.SelectedIndex = AlgorithmChoices.IndexOf(_espEncryptions, p.EspEncryption);
+        EspIntegrityBox.SelectedIndex = AlgorithmChoices.IndexOf(_espIntegrities, p.EspIntegrity);
+        UpdateEspIntegrity();
+    }
+
+    private void EspEncryption_Changed(object? sender, SelectionChangedEventArgs e) => UpdateEspIntegrity();
+
+    // AES-GCM authentifie lui-même le tunnel : l'intégrité de la Phase 2 ne sert pas
+    private void UpdateEspIntegrity()
+    {
+        if (EspIntegrityBox is null) return;
+        var enc = AlgorithmChoices.Selected(EspEncryptionBox.SelectedItem, EspSuite.Default.Encryption);
+        EspIntegrityBox.IsEnabled = !CryptoAlgorithms.IsAead(enc);
+    }
+
     private void Cancel_Click(object? sender, RoutedEventArgs e) => Close(null);
 
     private async void Save_Click(object? sender, RoutedEventArgs e)
@@ -103,7 +139,12 @@ public partial class ProfileEditorWindow : Window
                 .ToList(),
             Transport = _transport,
             TcpPort = int.TryParse((TcpPortBox.Text ?? "").Trim(), out int port) ? port
-                : _transport == VpnTransport.Udp ? (_existing?.TcpPort ?? VpnProfile.DefaultTcpPort) : 0
+                : _transport == VpnTransport.Udp ? (_existing?.TcpPort ?? VpnProfile.DefaultTcpPort) : 0,
+            IkeEncryption = AlgorithmChoices.Selected(IkeEncryptionBox.SelectedItem, IkeSuite.Default.Encryption),
+            IkeHash = AlgorithmChoices.Selected(IkeHashBox.SelectedItem, IkeSuite.Default.Hash),
+            DhGroup = AlgorithmChoices.Selected(DhGroupBox.SelectedItem, IkeSuite.Default.Group),
+            EspEncryption = AlgorithmChoices.Selected(EspEncryptionBox.SelectedItem, EspSuite.Default.Encryption),
+            EspIntegrity = AlgorithmChoices.Selected(EspIntegrityBox.SelectedItem, EspSuite.Default.Integrity)
         };
 
         // PSK en UTF-8, mot de passe en UTF-16LE (MSCHAPv2), comme sous Windows

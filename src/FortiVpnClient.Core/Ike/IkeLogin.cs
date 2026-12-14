@@ -35,9 +35,6 @@ public static class IkeLogin
     private const byte EapFailure = 4;
     private const byte EapTypeIdentity = 1;
     private const byte EapTypeMschapv2 = 26;
-    private const int IvLength = 16;
-    private const int BlockLength = 16;
-    private const int IcvLength = 16;
 
     public static async Task<IkeLoginResult> RunAsync(
         IkeChannel channel,
@@ -50,7 +47,8 @@ public static class IkeLogin
         byte[] passwordUtf16Le,
         IReadOnlyList<Ipv4Subnet> remoteSubnets,   // réseaux distants demandés (TSr). Vide = automatique
         int timeoutMs = 5000,
-        byte[]? childSpi = null)   // même SPI que le IKE_AUTH précédent (sinon nouveau)
+        byte[]? childSpi = null,   // même SPI que le IKE_AUTH précédent (sinon nouveau)
+        EspSuite? esp = null)      // algorithmes du tunnel (défaut : AES-256-CBC / SHA-256)
     {
         // Valeurs intermédiaires dérivées du mot de passe (défi pair, réponse NT et messages qui la portent) :
         // effacées quoi qu'il arrive. SK_pi / SK_pr ne servent plus après l'authentification : effacées aussi.
@@ -58,7 +56,7 @@ public static class IkeLogin
         try
         {
             return await RunCoreAsync(channel, saInit, keys, firstAuthResponse, nonceI, nonceR, identity,
-                passwordUtf16Le, remoteSubnets, timeoutMs, childSpi, scratch);
+                passwordUtf16Le, remoteSubnets, timeoutMs, childSpi, esp ?? EspSuite.Default, scratch);
         }
         finally
         {
@@ -70,7 +68,7 @@ public static class IkeLogin
     private static async Task<IkeLoginResult> RunCoreAsync(
         IkeChannel channel, IkeSaInitResponse saInit, IkeKeyMaterial keys, byte[] firstAuthResponse,
         byte[] nonceI, byte[] nonceR, string identity, byte[] passwordUtf16Le,
-        IReadOnlyList<Ipv4Subnet> remoteSubnets, int timeoutMs, byte[]? childSpi, List<byte[]> scratch)
+        IReadOnlyList<Ipv4Subnet> remoteSubnets, int timeoutMs, byte[]? childSpi, EspSuite esp, List<byte[]> scratch)
     {
         // Automatique : on demande tout (0.0.0.0/0), le FortiGate réduit à son split tunnel
         if (remoteSubnets.Count == 0)
@@ -168,15 +166,15 @@ public static class IkeLogin
             idBody[0] = 11;                                // ID_KEY_ID
             name.CopyTo(idBody, 4);
 
-            byte[] signed = Concat(saInit.RequestRaw, nonceR, HMACSHA256.HashData(keys.SkPi, idBody));
-            byte[] auth = IkeKeyDerivation.AuthMac(msk, signed);
+            byte[] signed = Concat(saInit.RequestRaw, nonceR, CryptoAlgorithms.Hmac(keys.Suite.Hash, keys.SkPi, idBody));
+            byte[] auth = IkeKeyDerivation.AuthMac(keys.Suite.Hash, msk, signed);
 
             childSpi ??= RandomNumberGenerator.GetBytes(4);
             byte[] inner = IkePayloads.Chain(
                 (PayloadType.IDi, idBody),
                 (PayloadType.AUTH, Concat(new byte[] { 2, 0, 0, 0 }, auth)),
                 (PayloadType.CP, ConfigRequestBody()),
-                (PayloadType.SA, ChildSaBody(childSpi)),
+                (PayloadType.SA, IkePayloads.BuildChildSaBody(childSpi, esp)),
                 (PayloadType.TSi, TrafficSelectorsBody(new[] { (IPAddress.Any, IPAddress.Broadcast) })),
                 (PayloadType.TSr, TrafficSelectorsBody(remoteSubnets.Select(s => (s.Start, s.End)).ToList())));
 
@@ -197,9 +195,9 @@ public static class IkeLogin
             if (authR.Body is null || idR.Body is null)
                 return Fail(Loc.T("AUTH ou IDr absent de la réponse finale", "AUTH or IDr missing from the final response"));
 
-            byte[] expectedR = IkeKeyDerivation.AuthMac(msk, Concat(saInit.Raw, nonceI, HMACSHA256.HashData(keys.SkPr, idR.Body)));
+            byte[] expectedR = IkeKeyDerivation.AuthMac(keys.Suite.Hash, msk, Concat(saInit.Raw, nonceI, CryptoAlgorithms.Hmac(keys.Suite.Hash, keys.SkPr, idR.Body)));
 
-            if (authR.Body.Length != 4 + 32 ||
+            if (authR.Body.Length != 4 + CryptoAlgorithms.HashLength(keys.Suite.Hash) ||
                 !CryptographicOperations.FixedTimeEquals(expectedR, authR.Body.AsSpan(4)))
                 throw new IkeServerAuthenticationException(Loc.T("l'AUTH final du FortiGate est invalide", "the FortiGate's final AUTH is invalid"));
         }
@@ -325,19 +323,8 @@ public static class IkeLogin
     // flags : FlagInitiator pour une requête, FlagInitiator | FlagResponse pour répondre au FortiGate.
     internal static byte[] BuildSkMessage(
         ulong spiI, ulong spiR, IkeKeyMaterial keys, byte exchange, byte flags,
-        uint msgId, byte firstType, byte[] inner)
-    {
-        byte[] iv = RandomNumberGenerator.GetBytes(IvLength);
-        byte[] cipher = AesCbc(keys.SkEi, iv, PadIke(inner), encrypt: true);
-        byte[] skPayload = Wrap(firstType, Concat(iv, cipher, new byte[IcvLength]));
-
-        byte[] message = IkeHeader.Build(spiI, spiR, PayloadType.SK, exchange, flags, msgId, skPayload);
-
-        int icvOffset = message.Length - IcvLength;
-        byte[] icv = HMACSHA256.HashData(keys.SkAi, message[..icvOffset]).AsSpan(0, IcvLength).ToArray();
-        icv.CopyTo(message, icvOffset);
-        return message;
-    }
+        uint msgId, byte firstType, byte[] inner) =>
+        IkeSk.Build(spiI, spiR, keys, exchange, flags, msgId, firstType, inner);
 
     // Envoie un IKE_AUTH chiffré. firstType = type du premier payload interne (champ next du SK)
     private static async Task<byte[]> SendSkAsync(
@@ -348,47 +335,26 @@ public static class IkeLogin
             IkeConstants.FlagInitiator, msgId, firstType, inner);
 
         await channel.SendIkeAsync(message);
-        // Seule une réponse à l'ICV valide est retenue : un paquet usurpé (même en-tête, ICV faux) est ignoré
+        // Seule une réponse authentique est retenue : un paquet usurpé (même en-tête, ICV faux) est ignoré
         // et l'attente continue (RFC 7296 §2.21), au lieu de faire échouer l'échange
         return await IkeTransport.ReceiveResponseAsync(channel, timeoutMs, spiI, msgId, raw => IsAuthentic(raw, keys));
     }
 
-    // Vrai si le message chiffré du FortiGate est bien formé et porte un ICV (SK_ar) valide
+    // Vrai si le message chiffré du FortiGate est bien formé et authentique (ICV SK_ar, ou tag AES-GCM)
     internal static bool IsAuthentic(byte[] raw, IkeKeyMaterial keys)
     {
         try
         {
-            CheckIntegrity(raw, keys);
+            CryptographicOperations.ZeroMemory(IkeSk.Open(raw, keys));
             return true;
         }
         catch (Exception ex) when (ex is InvalidDataException or CryptographicException) { return false; }
     }
 
-    // Format du payload SK (seul et dernier payload, IV | chiffré | ICV) puis ICV ; renvoie le corps du SK
-    private static byte[] CheckIntegrity(byte[] raw, IkeKeyMaterial keys)
-    {
-        var top = IkeParser.ParsePayloads(raw);
-        if (top.Count == 0 || top[0].Type != PayloadType.SK)
-            throw new InvalidDataException(Loc.T("Réponse IKE_AUTH sans payload SK.", "IKE_AUTH response without SK payload."));
-
-        byte[] sk = top[0].Body;
-        if (IkeHeader.Size + 4 + sk.Length != raw.Length
-            || sk.Length < IvLength + BlockLength + IcvLength
-            || (sk.Length - IvLength - IcvLength) % BlockLength != 0)
-            throw new InvalidDataException(Loc.T($"Payload SK de taille invalide ({sk.Length} octets).", $"SK payload has an invalid size ({sk.Length} bytes)."));
-
-        int icvOffset = raw.Length - IcvLength;
-        byte[] expected = HMACSHA256.HashData(keys.SkAr, raw.AsSpan(0, icvOffset)).AsSpan(0, IcvLength).ToArray();
-        if (!CryptographicOperations.FixedTimeEquals(expected, raw.AsSpan(icvOffset)))
-            throw new CryptographicException(Loc.T("ICV de la réponse invalide.", "Invalid response ICV."));
-        return sk;
-    }
-
-    // Vérifie l'ICV (SK_ar), déchiffre (SK_er) et renvoie les payloads internes
+    // Vérifie l'authenticité, déchiffre (SK_er) et renvoie les payloads internes
     internal static List<(byte Type, byte[] Body)> DecryptInner(byte[] raw, IkeKeyMaterial keys)
     {
-        byte[] sk = CheckIntegrity(raw, keys);
-        byte[] plain = AesCbc(keys.SkEr, sk[..IvLength], sk[IvLength..^IcvLength], encrypt: false);
+        byte[] plain = IkeSk.Open(raw, keys);
 
         int padLen = plain[^1];
         if (padLen + 1 > plain.Length)
@@ -501,41 +467,6 @@ public static class IkeLogin
         return null;
     }
 
-    private static byte[] ChildSaBody(byte[] spi)
-    {
-        byte[] transforms = Concat(
-            Transform(1, 12, 256, last: false),   // ENCR_AES_CBC 256
-            Transform(3, 12, null, last: false),  // AUTH_HMAC_SHA2_256_128
-            Transform(5, 0, null, last: true));   // ESN : aucun
-
-        byte[] proposal = new byte[8 + spi.Length + transforms.Length];
-        proposal[0] = 0;
-        BinaryPrimitives.WriteUInt16BigEndian(proposal.AsSpan(2), (ushort)proposal.Length);
-        proposal[4] = 1;
-        proposal[5] = 3;                 // ESP
-        proposal[6] = 4;                 // taille du SPI
-        proposal[7] = 3;
-        spi.CopyTo(proposal, 8);
-        transforms.CopyTo(proposal, 8 + spi.Length);
-        return proposal;
-    }
-
-    private static byte[] Transform(byte type, ushort id, int? keyBits, bool last)
-    {
-        int attrLen = keyBits.HasValue ? 4 : 0;
-        var t = new byte[8 + attrLen];
-        t[0] = (byte)(last ? 0 : 3);
-        BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(2), (ushort)t.Length);
-        t[4] = type;
-        BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(6), id);
-        if (keyBits.HasValue)
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(8), 0x800E);
-            BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(10), (ushort)keyBits.Value);
-        }
-        return t;
-    }
-
     // Payload TS : un TS_IPV4_ADDR_RANGE (16 octets) par plage, tous protocoles et tous ports
     private static byte[] TrafficSelectorsBody(IReadOnlyList<(IPAddress Start, IPAddress End)> ranges)
     {
@@ -553,37 +484,6 @@ public static class IkeLogin
             ranges[i].End.GetAddressBytes().CopyTo(b, o + 12);               // adresse fin
         }
         return b;
-    }
-
-    private static byte[] PadIke(byte[] plain)
-    {
-        int padLen = (BlockLength - (plain.Length + 1) % BlockLength) % BlockLength;
-        var padded = new byte[plain.Length + padLen + 1];
-        plain.CopyTo(padded, 0);
-        for (int i = 0; i < padLen; i++)
-            padded[plain.Length + i] = (byte)(i + 1);
-        padded[^1] = (byte)padLen;
-        return padded;
-    }
-
-    private static byte[] AesCbc(byte[] key, byte[] iv, byte[] data, bool encrypt)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.None;
-        using var transform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor();
-        return transform.TransformFinalBlock(data, 0, data.Length);
-    }
-
-    private static byte[] Wrap(byte next, byte[] body)
-    {
-        var r = new byte[4 + body.Length];
-        r[0] = next;
-        BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(2), (ushort)r.Length);
-        body.CopyTo(r, 4);
-        return r;
     }
 
     private static byte[] Concat(params byte[][] parts)

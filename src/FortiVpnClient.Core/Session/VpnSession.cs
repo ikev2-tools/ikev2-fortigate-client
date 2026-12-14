@@ -231,29 +231,32 @@ public sealed class VpnSession
 
             Step(ConnectStage.Contact);
             _log(Loc.T($"Connexion à « {profile.Name} »", $"Connecting to \"{profile.Name}\""));
-            using var kex = new IkeKeyExchange();
+            var ikeSuite = profile.GetIkeSuite();
+            var espSuite = profile.GetEspSuite();
+            using var kex = new IkeKeyExchange(ikeSuite.Group);
             var start = await IkeConnector.StartAsync(profile.Server, profile.Transport, profile.TcpPort, kex, _log,
                 ch =>
                 {
                     _channel = ch;
                     if (_abortRequested) ch.Dispose();   // annulation pendant l'ouverture
-                });
+                }, ikeSuite);
             var channel = start.Channel;
             _saInit = start.SaInit;
             byte[] nonceI = start.Nonce;
             ulong spiI = start.Spi;
-            var parsed = IkeParser.ParseSaInitResponse(_saInit.Raw);
+            var parsed = IkeParser.ParseSaInitResponse(_saInit.Raw, ikeSuite);
             if (!channel.IsTcp && !_saInit.NatDetected)
                 throw new DiagnosisException(stage, Loc.T("aucun NAT détecté entre toi et le FortiGate", "no NAT detected between you and the FortiGate"),
                     Loc.T("Ce client ne gère que l'ESP encapsulé en UDP 4500 (cas d'une box Internet) ou en TCP. Connexion directe non gérée.", "This client only supports ESP encapsulated in UDP 4500 (behind an Internet router) or TCP. Direct connections are not supported."));
             _log(Loc.T($"Canal : {channel.Description}", $"Channel: {channel.Description}"));
+            _log(Loc.T($"Algorithmes : Phase 1 {ikeSuite}, Phase 2 {espSuite}", $"Algorithms: Phase 1 {ikeSuite}, Phase 2 {espSuite}"));
 
             byte[] shared = kex.ComputeSharedSecret(parsed.ResponderKePublic);
-            _keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, _saInit.ResponderSpi);
+            _keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, _saInit.ResponderSpi, ikeSuite);
             CryptographicOperations.ZeroMemory(shared);
 
             Step(ConnectStage.PskAuth);
-            var auth = await IkeAuth.RunPskAsync(channel, _saInit, parsed, nonceI, _keys, psk, profile.Identity);
+            var auth = await IkeAuth.RunPskAsync(channel, _saInit, parsed, nonceI, _keys, psk, profile.Identity, esp: espSuite);
             if (!auth.AuthVerified)
                 throw new IkeServerAuthenticationException(Loc.T("AUTH PSK du FortiGate invalide", "invalid FortiGate PSK AUTH"));
             if (!auth.EapRequired)
@@ -267,7 +270,7 @@ public sealed class VpnSession
 
             Step(ConnectStage.UserAuth);
             _login = await IkeLogin.RunAsync(channel, _saInit, _keys, auth.RawResponse,
-                nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi);
+                nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite);
 
             Step(ConnectStage.Tunnel);
             if (_login.AssignedIp is null && _login.ChildSaAccepted)
@@ -282,7 +285,7 @@ public sealed class VpnSession
             else if (pinCheck == PinCheck.Match)
                 _log(Loc.T("✔ Identité du FortiGate vérifiée : même serveur que d'habitude", "✔ FortiGate identity verified: same server as usual"));
 
-            _child = IkeChildSa.Derive(_keys, nonceI, parsed.ResponderNonce, _login.ChildSaBody, _login.ChildSpi);
+            _child = IkeChildSa.Derive(_keys, nonceI, parsed.ResponderNonce, _login.ChildSaBody, _login.ChildSpi, espSuite);
             _esp = new EspSession(_child);
             AssignedIp = _login.AssignedIp;
             _log(Loc.T($"Authentifié. IP interne {AssignedIp}, réseaux accordés par le FortiGate : {_login.AcceptedTsR}, liste split tunnel : ",

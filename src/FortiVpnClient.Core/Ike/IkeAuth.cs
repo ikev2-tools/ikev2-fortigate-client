@@ -25,9 +25,6 @@ public static class IkeAuth
     private const byte IdKeyId = 11;            // ID_KEY_ID
     private const byte AuthSharedKeyMic = 2;    // méthode AUTH : clé partagée
     private const byte TsIpv4AddrRange = 7;     // TS_IPV4_ADDR_RANGE
-    private const int IvLength = 16;
-    private const int BlockLength = 16;
-    private const int IcvLength = 16;           // HMAC-SHA2-256-128
 
     public static async Task<IkeAuthResult> RunPskAsync(
         IkeChannel channel,
@@ -37,7 +34,8 @@ public static class IkeAuth
         IkeKeyMaterial keys,
         byte[] psk,
         string identity,
-        int timeoutMs = 5000)
+        int timeoutMs = 5000,
+        EspSuite? esp = null)
     {
         ulong spiI = BinaryPrimitives.ReadUInt64BigEndian(saInit.RequestRaw.AsSpan(0));
 
@@ -50,8 +48,8 @@ public static class IkeAuth
         byte[] signedOctets = Concat(
             saInit.RequestRaw,
             parsed.ResponderNonce,
-            HMACSHA256.HashData(keys.SkPi, idBody));
-        byte[] authData = IkeKeyDerivation.AuthMac(psk, signedOctets);
+            CryptoAlgorithms.Hmac(keys.Suite.Hash, keys.SkPi, idBody));
+        byte[] authData = IkeKeyDerivation.AuthMac(keys.Suite.Hash, psk, signedOctets);
         byte[] authBody = Concat(new byte[] { AuthSharedKeyMic, 0, 0, 0 }, authData);
 
         // 3. Payloads internes
@@ -59,24 +57,13 @@ public static class IkeAuth
         byte[] inner = IkePayloads.Chain(
             (PayloadType.IDi, idBody),
             (PayloadType.CP, ConfigRequestBody()),
-            (PayloadType.SA, ChildSaBody(childSpi)),
+            (PayloadType.SA, IkePayloads.BuildChildSaBody(childSpi, esp)),
             (PayloadType.TSi, TrafficSelectorsBody()),
             (PayloadType.TSr, TrafficSelectorsBody()));
 
-        // 4. Chiffrement AES-256-CBC avec SK_ei, puis payload SK
-        byte[] iv = RandomNumberGenerator.GetBytes(IvLength);
-        byte[] cipher = AesCbc(keys.SkEi, iv, PadIke(inner), encrypt: true);
-        byte[] skPayload = Wrap(PayloadType.IDi, Concat(iv, cipher, new byte[IcvLength]));
-
-        byte[] message = IkeHeader.Build(
-            spiI, saInit.ResponderSpi,
-            PayloadType.SK, IkeConstants.ExchangeIkeAuth, IkeConstants.FlagInitiator,
-            messageId: 1, payloads: skPayload);
-
-        // 5. ICV = HMAC-SHA2-256-128(SK_ai, message jusqu'à l'ICV exclu)
-        int icvOffset = message.Length - IcvLength;
-        byte[] icv = HMACSHA256.HashData(keys.SkAi, message[..icvOffset]).AsSpan(0, IcvLength).ToArray();
-        icv.CopyTo(message, icvOffset);
+        // 4. Chiffrement et intégrité selon la suite négociée (SK_ei / SK_ai), payload SK
+        byte[] message = IkeLogin.BuildSkMessage(spiI, saInit.ResponderSpi, keys,
+            IkeConstants.ExchangeIkeAuth, IkeConstants.FlagInitiator, 1, PayloadType.IDi, inner);
 
         // 6. Envoi (le canal ajoute son encapsulation), puis réception
         await channel.SendIkeAsync(message);
@@ -113,9 +100,9 @@ public static class IkeAuth
             byte[] signedR = Concat(
                 saInit.Raw,
                 nonceI,
-                HMACSHA256.HashData(keys.SkPr, idR.Body));
-            byte[] expectedAuth = IkeKeyDerivation.AuthMac(psk, signedR);
-            authVerified = authR.Body.Length == 4 + 32
+                CryptoAlgorithms.Hmac(keys.Suite.Hash, keys.SkPr, idR.Body));
+            byte[] expectedAuth = IkeKeyDerivation.AuthMac(keys.Suite.Hash, psk, signedR);
+            authVerified = authR.Body.Length == 4 + CryptoAlgorithms.HashLength(keys.Suite.Hash)
                 && CryptographicOperations.FixedTimeEquals(expectedAuth, authR.Body.AsSpan(4));
         }
 
@@ -147,26 +134,6 @@ public static class IkeAuth
         return null;
     }
 
-    // Child SA ESP : AES-256-CBC, HMAC-SHA2-256-128, sans ESN
-    private static byte[] ChildSaBody(byte[] spi)
-    {
-        byte[] transforms = Concat(
-            Transform(1, 12, 256, last: false),   // ENCR_AES_CBC 256 bits
-            Transform(3, 12, null, last: false),  // AUTH_HMAC_SHA2_256_128
-            Transform(5, 0, null, last: true));   // ESN : aucun
-
-        byte[] proposal = new byte[8 + spi.Length + transforms.Length];
-        proposal[0] = 0;
-        BinaryPrimitives.WriteUInt16BigEndian(proposal.AsSpan(2), (ushort)proposal.Length);
-        proposal[4] = 1;      // numéro de proposition
-        proposal[5] = 3;      // protocole ESP
-        proposal[6] = 4;      // taille du SPI
-        proposal[7] = 3;      // nombre de transforms
-        spi.CopyTo(proposal, 8);
-        transforms.CopyTo(proposal, 8 + spi.Length);
-        return proposal;
-    }
-
     // Traffic selectors : 0.0.0.0 à 255.255.255.255, tous protocoles, tous ports
     private static byte[] TrafficSelectorsBody()
     {
@@ -181,52 +148,6 @@ public static class IkeAuth
         return b;
     }
 
-    private static byte[] Transform(byte type, ushort id, int? keyBits, bool last)
-    {
-        int attrLen = keyBits.HasValue ? 4 : 0;
-        var t = new byte[8 + attrLen];
-        t[0] = (byte)(last ? 0 : 3);
-        BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(2), (ushort)t.Length);
-        t[4] = type;
-        BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(6), id);
-        if (keyBits.HasValue)
-        {
-            BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(8), 0x800E);
-            BinaryPrimitives.WriteUInt16BigEndian(t.AsSpan(10), (ushort)keyBits.Value);
-        }
-        return t;
-    }
-
-    private static byte[] PadIke(byte[] plain)
-    {
-        int padLen = (BlockLength - (plain.Length + 1) % BlockLength) % BlockLength;
-        var padded = new byte[plain.Length + padLen + 1];
-        plain.CopyTo(padded, 0);
-        for (int i = 0; i < padLen; i++)
-            padded[plain.Length + i] = (byte)(i + 1);
-        padded[^1] = (byte)padLen;
-        return padded;
-    }
-
-    private static byte[] AesCbc(byte[] key, byte[] iv, byte[] data, bool encrypt)
-    {
-        using var aes = Aes.Create();
-        aes.Key = key;
-        aes.IV = iv;
-        aes.Mode = CipherMode.CBC;
-        aes.Padding = PaddingMode.None;
-        using var transform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor();
-        return transform.TransformFinalBlock(data, 0, data.Length);
-    }
-
-    private static byte[] Wrap(byte next, byte[] body)
-    {
-        var r = new byte[4 + body.Length];
-        r[0] = next;
-        BinaryPrimitives.WriteUInt16BigEndian(r.AsSpan(2), (ushort)r.Length);
-        body.CopyTo(r, 4);
-        return r;
-    }
 
     private static byte[] Concat(params byte[][] parts)
     {

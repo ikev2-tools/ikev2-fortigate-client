@@ -37,24 +37,26 @@ public static class IkeTunnelTest
         IkeChannel? channel = null;   // fermé à la fin, même en cas d'échec
         try
         {
-            using var kex = new IkeKeyExchange();
-            var start = await IkeConnector.StartAsync(profile.Server, profile.Transport, profile.TcpPort, kex, log, ch => channel = ch);
+            var ikeSuite = profile.GetIkeSuite();
+            var espSuite = profile.GetEspSuite();
+            using var kex = new IkeKeyExchange(ikeSuite.Group);
+            var start = await IkeConnector.StartAsync(profile.Server, profile.Transport, profile.TcpPort, kex, log, ch => channel = ch, ikeSuite);
             byte[] nonceI = start.Nonce;
             ulong spiI = start.Spi;
 
             var saInit = start.SaInit;
-            var parsed = IkeParser.ParseSaInitResponse(saInit.Raw);
+            var parsed = IkeParser.ParseSaInitResponse(saInit.Raw, ikeSuite);
             log(Loc.T($"SA_INIT : proposition acceptée (canal {start.Channel.Description}, NAT détecté : {saInit.NatDetected})",
                       $"SA_INIT: proposal accepted (channel {start.Channel.Description}, NAT detected: {saInit.NatDetected})"));
 
             byte[] shared = kex.ComputeSharedSecret(parsed.ResponderKePublic);
-            keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, saInit.ResponderSpi);
+            keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, saInit.ResponderSpi, ikeSuite);
             CryptographicOperations.ZeroMemory(shared);
             log(Loc.T("Clés IKE dérivées", "IKE keys derived"));
 
             psk = suppliedPsk ?? ProfileStore.LoadPsk(profile.Id);
 
-            var auth = await IkeAuth.RunPskAsync(start.Channel, saInit, parsed, nonceI, keys, psk, profile.Identity);
+            var auth = await IkeAuth.RunPskAsync(start.Channel, saInit, parsed, nonceI, keys, psk, profile.Identity, esp: espSuite);
             log(Loc.T($"AUTH PSK du FortiGate vérifié : {auth.AuthVerified}", $"FortiGate PSK AUTH verified: {auth.AuthVerified}"));
 
             // Sécurité : sans preuve du serveur, on n'envoie RIEN de plus (surtout pas la réponse MSCHAPv2,
@@ -71,7 +73,7 @@ public static class IkeTunnelTest
             try
             {
                 var login = await IkeLogin.RunAsync(start.Channel, saInit, keys, auth.RawResponse,
-                    nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi);
+                    nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite);
 
                 log(Loc.T($"EAP : {login.Status}", $"EAP: {login.Status}"));
                 log(Loc.T($"Réseaux accordés par le FortiGate : {login.AcceptedTsR}", $"Networks granted by the FortiGate: {login.AcceptedTsR}") +
@@ -86,7 +88,7 @@ public static class IkeTunnelTest
                 if (login.ChildSaBody is null || login.AssignedIp is null)
                     return;
 
-                var child = IkeChildSa.Derive(keys, nonceI, parsed.ResponderNonce, login.ChildSaBody, login.ChildSpi);
+                var child = IkeChildSa.Derive(keys, nonceI, parsed.ResponderNonce, login.ChildSaBody, login.ChildSpi, espSuite);
                 log(Loc.T($"Child SA : SPI répondeur 0x{child.ResponderSpi:X8}, SPI entrant 0x{login.ChildSpi:X8}",
                           $"Child SA: responder SPI 0x{child.ResponderSpi:X8}, inbound SPI 0x{login.ChildSpi:X8}"));
                 try

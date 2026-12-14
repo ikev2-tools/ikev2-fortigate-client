@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Text.Json.Serialization;
+using FortiVpnClient.Core.Ike;
 
 namespace FortiVpnClient.Core.Profiles;
 
@@ -23,6 +24,17 @@ public sealed class VpnProfile
     public int TcpPort { get; set; } = DefaultTcpPort;   // doit correspondre à « ike-tcp-port » du FortiGate
     public const int DefaultTcpPort = 443;
 
+    // Algorithmes (doivent correspondre à la Phase 1 / Phase 2 du FortiGate). Les valeurs par défaut sont
+    // celles des versions précédentes : AES-256-CBC / SHA-256 / DH 20, tunnel AES-256-CBC / SHA-256.
+    public EncryptionAlgorithm IkeEncryption { get; set; } = IkeSuite.Default.Encryption;
+    public IntegrityAlgorithm IkeHash { get; set; } = IkeSuite.Default.Hash;
+    public DhGroup DhGroup { get; set; } = IkeSuite.Default.Group;
+    public EncryptionAlgorithm EspEncryption { get; set; } = EspSuite.Default.Encryption;
+    public IntegrityAlgorithm EspIntegrity { get; set; } = EspSuite.Default.Integrity;
+
+    public IkeSuite GetIkeSuite() => new(IkeEncryption, IkeHash, DhGroup);
+    public EspSuite GetEspSuite() => new(EspEncryption, EspIntegrity);
+
     // Linux (coffre du service) : compte propriétaire, fixé par le service à la création ou à l'import
     // (« uid:1000 »). null = connexion partagée (créée avant cette règle, ou en root par la commande fortivpn) :
     // tout membre du groupe peut s'y connecter, seul root peut la modifier, l'exporter ou la supprimer.
@@ -40,7 +52,9 @@ public sealed class VpnProfile
     public VpnProfile CopyWithoutOwner() => new()
     {
         Id = Id, Name = Name, Server = Server, Identity = Identity, Subnets = Subnets.ToList(),
-        Transport = Transport, TcpPort = TcpPort, Owner = null
+        Transport = Transport, TcpPort = TcpPort, Owner = null,
+        IkeEncryption = IkeEncryption, IkeHash = IkeHash, DhGroup = DhGroup,
+        EspEncryption = EspEncryption, EspIntegrity = EspIntegrity
     };
 
     // Serveur ou identifiant différents : la PSK et le mot de passe enregistrés ne doivent pas suivre
@@ -72,6 +86,10 @@ public sealed class VpnProfile
             errors.Add(Loc.T("Encapsulation inconnue.", "Unknown encapsulation."));
         if (Transport != VpnTransport.Udp && TcpPort is < 1 or > 65535)
             errors.Add(Loc.T("Port TCP invalide (1 à 65535).", "Invalid TCP port (1 to 65535)."));
+
+        if (!Enum.IsDefined(IkeEncryption) || !Enum.IsDefined(IkeHash) || !Enum.IsDefined(DhGroup)
+            || !Enum.IsDefined(EspEncryption) || !Enum.IsDefined(EspIntegrity))
+            errors.Add(Loc.T("Algorithme de chiffrement inconnu.", "Unknown encryption algorithm."));
 
         // Aucun sous-réseau = automatique (réseaux fournis par le FortiGate)
         var parsed = new List<Ipv4Subnet>();

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Xml.Linq;
+using FortiVpnClient.Core.Ike;
 using FortiVpnClient.Core.Localization;
 
 namespace FortiVpnClient.Core.Profiles;
@@ -89,9 +90,9 @@ public static class FortiClientImport
                 warnings.Add(Loc.T($"méthode d'authentification « {authMethod} » : ce client utilise une clé pré-partagée (PSK) + identifiant/mot de passe",
                                    $"authentication method \"{authMethod}\": this client uses a pre-shared key (PSK) + username/password"));
 
-            // Chiffrement : notre client est fixé sur AES-256 / SHA-256 / DH 20
-            CheckProposals(ike, c, warnings);
-            CheckDhGroup(ike, warnings);
+            // Chiffrement : repris du fichier quand ce client sait le faire (sinon valeurs par défaut)
+            ApplyProposals(profile, ike, c, warnings);
+            ApplyDhGroup(profile, ike, warnings);
 
             if (((string?)ike.Element("mode_config") ?? "").Trim() == "0")
                 warnings.Add(Loc.T("le « Config Mode » n'était pas activé : ce client en a besoin (adresse IP fournie par le FortiGate)",
@@ -145,28 +146,76 @@ public static class FortiClientImport
         return true;
     }
 
-    // Propositions FortiClient « AES256|SHA256 ». Avertit si aucune ne correspond à AES-256 + SHA-256.
-    private static void CheckProposals(XElement ike, XElement connection, List<string> warnings)
+    // Propositions FortiClient « AES256|SHA256 », « AES128GCM|PRFSHA384 »... (ordre = préférence).
+    // Phase 1 (<ike>) et Phase 2 (<ipsec_settings>) : la première proposition que ce client sait faire
+    // est reprise dans le profil. Avertit si aucune ne convient (valeurs par défaut gardées).
+    private static void ApplyProposals(VpnProfile profile, XElement ike, XElement connection, List<string> warnings)
     {
-        var proposals = ike.Element("proposals")?.Elements("proposal").Select(p => p.Value.Trim())
-            .Concat(connection.Element("ipsec_settings")?.Element("proposals")?.Elements("proposal").Select(p => p.Value.Trim()) ?? Enumerable.Empty<string>())
-            .Where(p => p.Length > 0).Distinct().ToList() ?? new List<string>();
-        if (proposals.Count == 0) return;
-        bool match = proposals.Any(p =>
-            p.Contains("AES256", StringComparison.OrdinalIgnoreCase) && p.Contains("SHA256", StringComparison.OrdinalIgnoreCase));
-        if (!match)
-            warnings.Add(Loc.T($"chiffrement du FortiGate ({string.Join(", ", proposals)}) : ce client propose AES-256 / SHA-256",
-                               $"FortiGate encryption ({string.Join(", ", proposals)}): this client offers AES-256 / SHA-256"));
+        static List<string> Read(XElement? parent) =>
+            parent?.Element("proposals")?.Elements("proposal").Select(p => p.Value.Trim()).Where(p => p.Length > 0).ToList()
+            ?? new List<string>();
+
+        var phase1 = Read(ike);
+        if (phase1.Count > 0)
+        {
+            var match = phase1.Select(ParseProposal).FirstOrDefault(p => p is not null);
+            if (match is { } m) { profile.IkeEncryption = m.Enc; profile.IkeHash = m.Hash; }
+            else warnings.Add(Loc.T($"chiffrement Phase 1 du FortiGate ({string.Join(", ", phase1)}) non géré : AES-256 / SHA-256 gardés",
+                                    $"FortiGate Phase 1 encryption ({string.Join(", ", phase1)}) not supported: AES-256 / SHA-256 kept"));
+        }
+
+        var phase2 = Read(connection.Element("ipsec_settings"));
+        if (phase2.Count > 0)
+        {
+            var match = phase2.Select(ParseProposal).FirstOrDefault(p => p is not null);
+            if (match is { } m) { profile.EspEncryption = m.Enc; profile.EspIntegrity = m.Hash; }
+            else warnings.Add(Loc.T($"chiffrement Phase 2 du FortiGate ({string.Join(", ", phase2)}) non géré : AES-256 / SHA-256 gardés",
+                                    $"FortiGate Phase 2 encryption ({string.Join(", ", phase2)}) not supported: AES-256 / SHA-256 kept"));
+        }
     }
 
-    // DH group FortiClient « 20;21; » ou « 20 ». Avertit si 20 n'y est pas.
-    private static void CheckDhGroup(XElement ike, List<string> warnings)
+    internal static (EncryptionAlgorithm Enc, IntegrityAlgorithm Hash)? ParseProposal(string proposal)
+    {
+        var parts = proposal.ToUpperInvariant().Replace("-", "").Split('|', StringSplitOptions.TrimEntries);
+        if (parts.Length < 1) return null;
+        EncryptionAlgorithm? enc = parts[0] switch
+        {
+            "AES128" => EncryptionAlgorithm.Aes128Cbc,
+            "AES192" => EncryptionAlgorithm.Aes192Cbc,
+            "AES256" => EncryptionAlgorithm.Aes256Cbc,
+            "AES128GCM" => EncryptionAlgorithm.Aes128Gcm,
+            "AES256GCM" => EncryptionAlgorithm.Aes256Gcm,
+            _ => null,
+        };
+        if (enc is null) return null;
+        string h = parts.Length > 1 ? parts[1] : "";
+        if (h.StartsWith("PRF")) h = h[3..];
+        IntegrityAlgorithm? hash = h switch
+        {
+            "SHA1" => IntegrityAlgorithm.Sha1,
+            "SHA256" => IntegrityAlgorithm.Sha256,
+            "SHA384" => IntegrityAlgorithm.Sha384,
+            "SHA512" => IntegrityAlgorithm.Sha512,
+            "" when CryptoAlgorithms.IsAead(enc.Value) => IntegrityAlgorithm.Sha256,
+            _ => null,
+        };
+        return hash is null ? null : (enc.Value, hash.Value);
+    }
+
+    // DH group FortiClient « 20;21; » ou « 20 » : le premier groupe géré est repris (20 s'il y est)
+    private static void ApplyDhGroup(VpnProfile profile, XElement ike, List<string> warnings)
     {
         var groups = (((string?)ike.Element("dhgroup")) ?? "")
             .Split(new[] { ';', ',', ' ' }, StringSplitOptions.RemoveEmptyEntries).ToList();
-        if (groups.Count > 0 && !groups.Contains("20"))
-            warnings.Add(Loc.T($"groupe DH du FortiGate ({string.Join(", ", groups)}) : ce client utilise le groupe 20",
-                               $"FortiGate DH group ({string.Join(", ", groups)}): this client uses group 20"));
+        if (groups.Count == 0) return;
+        var supported = groups
+            .Select(g => int.TryParse(g, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1)
+            .Where(n => Enum.IsDefined(typeof(DhGroup), n)).Select(n => (DhGroup)n).ToList();
+        if (supported.Count == 0)
+            warnings.Add(Loc.T($"groupe DH du FortiGate ({string.Join(", ", groups)}) non géré : groupe 20 gardé",
+                               $"FortiGate DH group ({string.Join(", ", groups)}) not supported: group 20 kept"));
+        else
+            profile.DhGroup = supported.Contains(DhGroup.Ecp384) ? DhGroup.Ecp384 : supported[0];
     }
 
     private static string Trim(string name)

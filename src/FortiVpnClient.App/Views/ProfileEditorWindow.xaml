@@ -97,6 +97,56 @@
             </StackPanel>
         </Border>
 
+        <!-- Chiffrement : doit correspondre à la Phase 1 / Phase 2 du FortiGate -->
+        <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0"
+                BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+            <StackPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,14,0,0">
+                    <TextBlock Style="{StaticResource Icon}" Text="&#xE8D7;" FontSize="13" Foreground="{DynamicResource RoseDark}" Margin="0,0,8,0"/>
+                    <TextBlock Text="{Binding [Algorithms], Source={x:Static loc:Tr.I}}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource RoseDeep}"/>
+                </StackPanel>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Margin="0,14,0,0" Text="{Binding [Phase1Ike], Source={x:Static loc:Tr.I}}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource Label}" Text="{Binding [EncryptionAlgo], Source={x:Static loc:Tr.I}}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="0" x:Name="IkeEncryptionBox"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource Label}" Text="{Binding [HashPrf], Source={x:Static loc:Tr.I}}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="2" x:Name="IkeHashBox"/>
+                    <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource Label}" Text="{Binding [DhGroupLabel], Source={x:Static loc:Tr.I}}"/>
+                    <ComboBox Grid.Row="3" Grid.Column="0" x:Name="DhGroupBox"/>
+                </Grid>
+
+                <TextBlock Style="{StaticResource SectionTitle}" Margin="0,18,0,0" Text="{Binding [Phase2Esp], Source={x:Static loc:Tr.I}}"/>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="12"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource Label}" Text="{Binding [EncryptionAlgo], Source={x:Static loc:Tr.I}}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="0" x:Name="EspEncryptionBox" SelectionChanged="EspEncryption_Changed"/>
+                    <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource Label}" Text="{Binding [IntegrityAlgo], Source={x:Static loc:Tr.I}}"/>
+                    <ComboBox Grid.Row="1" Grid.Column="2" x:Name="EspIntegrityBox"/>
+                </Grid>
+                <TextBlock Style="{StaticResource Hint}" Margin="2,10,0,0" Text="{Binding [AlgorithmsHint], Source={x:Static loc:Tr.I}}"/>
+            </StackPanel>
+        </Border>
+
         <!-- Secrets -->
         <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,6,20,18" Margin="0,12,0,0"
                 BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">

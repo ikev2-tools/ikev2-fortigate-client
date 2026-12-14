@@ -1,4 +1,5 @@
 using System.Text;
+using FortiVpnClient.Core.Ike;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
 
@@ -51,6 +52,22 @@ internal static class Editor
             p.TcpPort = int.TryParse(port, out int n) ? n : 0;   // 0 : signalé par la validation
         }
 
+        // Algorithmes : doivent correspondre à la Phase 1 et à la Phase 2 du FortiGate
+        Console.WriteLine(Loc.T("Chiffrement (doit correspondre au FortiGate ; par défaut AES-256-CBC, SHA-256, DH 20).",
+                                "Encryption (must match the FortiGate; default AES-256-CBC, SHA-256, DH 20)."));
+        p.IkeEncryption = Prompt.Choose(Loc.T("Phase 1 (IKE) - chiffrement", "Phase 1 (IKE) - encryption"),
+            CryptoAlgorithms.Encryptions, CryptoAlgorithms.Name, p.IkeEncryption);
+        p.IkeHash = Prompt.Choose(Loc.T("Phase 1 (IKE) - hachage (PRF / intégrité)", "Phase 1 (IKE) - hash (PRF / integrity)"),
+            CryptoAlgorithms.Hashes, h => CryptoAlgorithms.Name(h) + Weak(CryptoAlgorithms.IsWeak(h)), p.IkeHash);
+        p.DhGroup = Prompt.Choose(Loc.T("Phase 1 (IKE) - groupe DH", "Phase 1 (IKE) - DH group"),
+            CryptoAlgorithms.Groups, g => CryptoAlgorithms.Name(g) + Weak(CryptoAlgorithms.IsWeak(g)), p.DhGroup);
+        p.EspEncryption = Prompt.Choose(Loc.T("Phase 2 (ESP, tunnel) - chiffrement", "Phase 2 (ESP, tunnel) - encryption"),
+            CryptoAlgorithms.Encryptions, CryptoAlgorithms.Name, p.EspEncryption);
+        // AES-GCM authentifie lui-même le tunnel : pas d'intégrité à choisir (la valeur actuelle est gardée)
+        if (!CryptoAlgorithms.IsAead(p.EspEncryption))
+            p.EspIntegrity = Prompt.Choose(Loc.T("Phase 2 (ESP, tunnel) - intégrité", "Phase 2 (ESP, tunnel) - integrity"),
+                CryptoAlgorithms.Hashes, h => CryptoAlgorithms.Name(h) + Weak(CryptoAlgorithms.IsWeak(h)), p.EspIntegrity);
+
         string currentNets = p.Subnets.Count == 0 ? "auto" : string.Join(", ", p.Subnets);
         string nets = Prompt.Ask(Loc.T("Réseaux distants (auto = fournis par le FortiGate, sinon 10.0.0.0/24, ...)",
                                        "Remote networks (auto = provided by the FortiGate, otherwise 10.0.0.0/24, ...)"), currentNets);
@@ -84,4 +101,7 @@ internal static class Editor
                                 $"Saved. Connect with: sudo fortivpn connect \"{p.Name}\""));
         return 0;
     }
+
+    // Suffixe des algorithmes faibles (SHA-1, DH 14), gardés pour les vieux FortiGate
+    private static string Weak(bool weak) => weak ? Loc.T(" (déconseillé)", " (not recommended)") : "";
 }

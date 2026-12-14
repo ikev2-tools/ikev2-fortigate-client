@@ -37,8 +37,12 @@ public static class IkeTransport
         ulong initiatorSpi,
         IkeKeyExchange keyExchange,
         byte[] nonce,
-        int timeoutMs = 5000)
+        int timeoutMs = 5000,
+        IkeSuite? suite = null)
     {
+        suite ??= IkeSuite.Default with { Group = keyExchange.Group };
+        if (suite.Group != keyExchange.Group)
+            throw new ArgumentException("DH group mismatch between the proposal and the key exchange.");
         IPAddress ip = channel.Peer;
         int peerPort = channel.PeerPort;
         int localPort = channel.LocalEndPoint.Port;
@@ -48,8 +52,8 @@ public static class IkeTransport
         byte[] destHash = NatHash(initiatorSpi, 0, ip, peerPort);
 
         byte[] payloads = IkePayloads.Chain(
-            (PayloadType.SA, IkePayloads.BuildSaInitBody()),
-            (PayloadType.KE, IkePayloads.BuildKeBody(IkePayloads.DhGroup20, keyExchange.PublicKeyBytes)),
+            (PayloadType.SA, IkePayloads.BuildSaInitBody(suite)),
+            (PayloadType.KE, IkePayloads.BuildKeBody((ushort)keyExchange.Group, keyExchange.PublicKeyBytes)),
             (PayloadType.Nonce, nonce),
             (PayloadType.Notify, NotifyBody(NatDetectionSourceIp, sourceHash)),
             (PayloadType.Notify, NotifyBody(NatDetectionDestinationIp, destHash)));
@@ -68,7 +72,7 @@ public static class IkeTransport
         {
             try
             {
-                IkeParser.ParseSaInitResponse(r);
+                IkeParser.ParseSaInitResponse(r, suite);
                 return true;
             }
             catch (IkeNotifyException) { return true; }

@@ -50,7 +50,7 @@ public class VpnProfileTests
         string json = JsonSerializer.Serialize(Valid());
         using var doc = JsonDocument.Parse(json);
         var names = doc.RootElement.EnumerateObject().Select(p => p.Name).OrderBy(n => n).ToArray();
-        Assert.Equal(new[] { "Id", "Identity", "Name", "Server", "Subnets", "TcpPort", "Transport" }, names);
+        Assert.Equal(new[] { "DhGroup", "EspEncryption", "EspIntegrity", "Id", "Identity", "IkeEncryption", "IkeHash", "Name", "Server", "Subnets", "TcpPort", "Transport" }, names);
     }
 }
 

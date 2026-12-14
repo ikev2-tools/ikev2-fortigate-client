@@ -59,8 +59,9 @@ public static List<IkePayload> ParsePayloads(byte[] message)
 }
 
     // Décode la réponse IKE_SA_INIT et vérifie qu'elle correspond à notre proposition
-    public static IkeSaInitResult ParseSaInitResponse(byte[] message)
+    public static IkeSaInitResult ParseSaInitResponse(byte[] message, IkeSuite? suite = null)
     {
+        suite ??= IkeSuite.Default;
         var payloads = ParsePayloads(message);
 
         // Une erreur du FortiGate arrive sous forme de payload Notify
@@ -75,13 +76,13 @@ public static List<IkePayload> ParsePayloads(byte[] message)
                                                  $"FortiGate nonce has an invalid size ({nonce.Body.Length} bytes)."));
 
         var transforms = ParseFirstProposal(sa.Body);
-        CheckAgainstOurProposal(transforms);
+        CheckAgainstOurProposal(transforms, suite);
 
         if (ke.Body.Length < 4)
             throw new InvalidDataException(Loc.T("Payload KE trop court.", "KE payload too short."));
         ushort group = U16(ke.Body, 0);
         byte[] kePublic = ke.Body[4..];
-        if (group != IkePayloads.DhGroup20 || kePublic.Length != 96)
+        if (group != (ushort)suite.Group || kePublic.Length != CryptoAlgorithms.KePublicLength(suite.Group))
             throw new InvalidDataException(Loc.T($"Clé DH inattendue : groupe {group}, {kePublic.Length} octets.",
                                                  $"Unexpected DH key: group {group}, {kePublic.Length} bytes."));
 
@@ -147,18 +148,29 @@ public static List<IkePayload> ParsePayloads(byte[] message)
         return list;
     }
 
-    // Le FortiGate doit avoir retenu exactement ce que nous avons proposé
-    private static void CheckAgainstOurProposal(IReadOnlyList<IkeTransform> transforms)
+    // Le FortiGate doit avoir retenu exactement ce que nous avons proposé (un seul transform par type,
+    // aucun type inattendu) : sinon les clés seraient fausses ou plus faibles que prévu
+    internal static void CheckAgainstOurProposal(IReadOnlyList<IkeTransform> transforms, IkeSuite suite)
     {
-        bool encr = transforms.Any(t => t.Type == 1 && t.Id == 12 && t.KeyBits == 256);
-        bool prf = transforms.Any(t => t.Type == 2 && t.Id == 5);
-        bool integ = transforms.Any(t => t.Type == 3 && t.Id == 12);
-        bool dh = transforms.Any(t => t.Type == 4 && t.Id == IkePayloads.DhGroup20);
+        bool aead = CryptoAlgorithms.IsAead(suite.Encryption);
+        bool encr = false, prf = false, integ = aead, dh = false;
+        foreach (var t in transforms)
+        {
+            bool ok = t.Type switch
+            {
+                1 => !encr && t.Id == CryptoAlgorithms.EncrId(suite.Encryption) && t.KeyBits == CryptoAlgorithms.KeyBits(suite.Encryption) && (encr = true),
+                2 => !prf && t.Id == CryptoAlgorithms.PrfId(suite.Hash) && (prf = true),
+                3 => aead ? t.Id == 0 : !integ && t.Id == CryptoAlgorithms.IntegId(suite.Hash) && (integ = true),
+                4 => !dh && t.Id == (ushort)suite.Group && (dh = true),
+                _ => false,
+            };
+            if (!ok) { encr = false; break; }
+        }
 
         if (!(encr && prf && integ && dh))
             throw new InvalidDataException(
-                Loc.T("Le FortiGate a choisi une autre proposition (AES-256-CBC, SHA-256, DH 20 attendus).",
-                      "The FortiGate chose another proposal (AES-256-CBC, SHA-256, DH 20 expected)."));
+                Loc.T($"Le FortiGate a choisi une autre proposition ({suite} attendus).",
+                      $"The FortiGate chose another proposal ({suite} expected)."));
     }
 
     // Payload Notify : protocol, spiSize, notifyType (2), SPI, data

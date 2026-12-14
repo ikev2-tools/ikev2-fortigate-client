@@ -15,6 +15,23 @@ internal static class Prompt
         return line.Length == 0 && current is not null ? current : line;
     }
 
+    // Choix dans une liste numérotée. Entrée = garder « current » (marqué d'une *)
+    public static T Choose<T>(string label, IReadOnlyList<T> values, Func<T, string> name, T current)
+    {
+        Console.WriteLine(label);
+        int currentIndex = -1;
+        for (int i = 0; i < values.Count; i++)
+        {
+            bool isCurrent = EqualityComparer<T>.Default.Equals(values[i], current);
+            if (isCurrent) currentIndex = i;
+            Console.WriteLine($"  {i + 1,2}. {name(values[i])}{(isCurrent ? " *" : "")}");
+        }
+        string answer = Ask(Loc.T("Choix", "Choice"), currentIndex >= 0 ? (currentIndex + 1).ToString() : null);
+        if (int.TryParse(answer, out int n) && n >= 1 && n <= values.Count)
+            return values[n - 1];
+        throw new CliException(Loc.T($"Choix invalide : un numéro de 1 à {values.Count}.", $"Invalid choice: a number from 1 to {values.Count}."));
+    }
+
     public static bool Confirm(string question)
     {
         Console.Write($"{question} ({Loc.T("o/N", "y/N")}) ");

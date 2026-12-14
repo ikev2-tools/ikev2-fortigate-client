@@ -229,7 +229,7 @@ public static class IkeConnector
 {
     public static async Task<IkeStart> StartAsync(
         string server, Profiles.VpnTransport transport, int tcpPort, IkeKeyExchange kex,
-        Action<string> log, Action<IkeChannel> onChannel)
+        Action<string> log, Action<IkeChannel> onChannel, IkeSuite? suite = null)
     {
         IPAddress ip = await IkeTransport.ResolveAsync(server);
 
@@ -239,7 +239,7 @@ public static class IkeConnector
             onChannel(udp);
             try
             {
-                return await SaInitAsync(udp, kex);
+                return await SaInitAsync(udp, kex, suite);
             }
             catch (TimeoutException) when (transport == Profiles.VpnTransport.Auto)
             {
@@ -250,14 +250,14 @@ public static class IkeConnector
 
         var tcp = await TcpIkeChannel.ConnectAsync(ip, tcpPort);
         onChannel(tcp);
-        return await SaInitAsync(tcp, kex);
+        return await SaInitAsync(tcp, kex, suite);
     }
 
-    private static async Task<IkeStart> SaInitAsync(IkeChannel channel, IkeKeyExchange kex)
+    private static async Task<IkeStart> SaInitAsync(IkeChannel channel, IkeKeyExchange kex, IkeSuite? suite)
     {
         byte[] nonce = IkePayloads.NewNonce();
         ulong spi = IkeTransport.NewSpi();
-        var saInit = await IkeTransport.SendSaInitAsync(channel, spi, kex, nonce);
+        var saInit = await IkeTransport.SendSaInitAsync(channel, spi, kex, nonce, suite: suite);
         // UDP derrière un NAT : la suite (IKE_AUTH, ESP) passe sur 4500
         if (!channel.IsTcp && saInit.NatDetected)
             channel.UseNatTraversalPort();
