@@ -79,7 +79,7 @@ public class CryptoSuiteTests
     {
         var k = Derive(IkeSuite.Default);
         Assert.All(new[] { k.SkD, k.SkAi, k.SkAr, k.SkEi, k.SkEr, k.SkPi, k.SkPr }, x => Assert.Equal(32, x.Length));
-        Assert.Equal(IkeSuite.Default, new VpnProfile().GetIkeSuite());
+        Assert.Equal(IkeSuite.Default with { Group = DhGroup.Ecp521 }, new VpnProfile().GetIkeSuite());   // nouvelle connexion : DH 21
         Assert.Equal(EspSuite.Default, new VpnProfile().GetEspSuite());
     }
 

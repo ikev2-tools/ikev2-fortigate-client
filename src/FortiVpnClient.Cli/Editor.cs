@@ -53,8 +53,8 @@ internal static class Editor
         }
 
         // Algorithmes : doivent correspondre à la Phase 1 et à la Phase 2 du FortiGate
-        Console.WriteLine(Loc.T("Chiffrement (doit correspondre au FortiGate ; par défaut AES-256-CBC, SHA-256, DH 20).",
-                                "Encryption (must match the FortiGate; default AES-256-CBC, SHA-256, DH 20)."));
+        Console.WriteLine(Loc.T("Chiffrement (doit correspondre au FortiGate ; par défaut AES-256-CBC, SHA-256, DH 21).",
+                                "Encryption (must match the FortiGate; default AES-256-CBC, SHA-256, DH 21)."));
         p.IkeEncryption = Prompt.Choose(Loc.T("Phase 1 (IKE) - chiffrement", "Phase 1 (IKE) - encryption"),
             CryptoAlgorithms.Encryptions, CryptoAlgorithms.Name, p.IkeEncryption);
         p.IkeHash = Prompt.Choose(Loc.T("Phase 1 (IKE) - hachage (PRF / intégrité)", "Phase 1 (IKE) - hash (PRF / integrity)"),

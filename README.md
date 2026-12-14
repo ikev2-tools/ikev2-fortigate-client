@@ -9,7 +9,7 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 
 ## Features
 
-- **IKEv2** with PSK + EAP-MSCHAPv2, AES-256 / SHA-256 / DH group 20 (ECP-384)
+- **IKEv2** with PSK + EAP-MSCHAPv2. Algorithms chosen per connection: AES-128/192/256-CBC or AES-128/256-GCM, SHA-1/256/384/512, DH groups 14–21, 31 and 32 (default AES-256-CBC / SHA-256 / DH 21; connections created before 1.4.0 keep DH 20)
 - **NAT traversal** (UDP 500 → 4500) and **TCP encapsulation** (RFC 9329, FortiGate "IPsec over TCP"), with automatic fallback
 - Split tunnelling from the networks granted by the FortiGate, VPN DNS, dead-peer detection, automatic reconnection
 - **Several simultaneous connections**, with route-conflict detection
@@ -34,10 +34,10 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 
 ## FortiGate requirements
 
-The client deliberately supports a single, strong proposal. The FortiGate dial-up Phase 1 must allow:
+Each connection proposes one set of algorithms, chosen in the connection editor ("Encryption" card). The FortiGate dial-up tunnel must allow:
 
 - IKE version 2, authentication **PSK** with **EAP** (user group), mode-config (IP assignment)
-- Encryption **AES-256**, integrity **SHA-256**, **DH group 20**
+- The Phase 1 and Phase 2 algorithms selected in the connection (default **AES-256**, **SHA-256**, **DH group 21**)
 - Optionally `ike-tcp-port` / "IPsec over TCP" if UDP is blocked on your networks
 
 ## Build
@@ -84,11 +84,11 @@ Found a vulnerability? Please open a private security advisory on GitHub rather 
 
 **FortiVpnClient** est un client VPN **IKEv2 pour FortiGate**, libre et gratuit, pour **Windows et Linux**. Il se connecte à un tunnel IPsec « dial-up » d'un FortiGate avec une clé pré-partagée (PSK) et un identifiant/mot de passe (EAP-MSCHAPv2), sans FortiClient.
 
-**Fonctions** : IKEv2 (AES-256, SHA-256, DH 20), traversée de NAT et encapsulation TCP (« IPsec over TCP »), split tunnel, DNS du VPN, reconnexion automatique, plusieurs connexions simultanées, import des exports FortiClient (`.conf`), export/import chiffré au format `.fvpn`, secrets jamais stockés en clair, diagnostics compréhensibles, interface en français et en anglais.
+**Fonctions** : IKEv2 avec algorithmes au choix (AES-CBC ou AES-GCM, SHA-1 à SHA-512, groupes DH 14 à 21, 31 et 32 ; par défaut AES-256 / SHA-256 / DH 21), traversée de NAT et encapsulation TCP (« IPsec over TCP »), split tunnel, DNS du VPN, reconnexion automatique, plusieurs connexions simultanées, import des exports FortiClient (`.conf`), export/import chiffré au format `.fvpn`, secrets jamais stockés en clair, diagnostics compréhensibles, interface en français et en anglais.
 
 **Sécurité** : l'empreinte du FortiGate est mémorisée après la première connexion réussie. S'il change (faux FortiGate, faux Wi-Fi, DNS piégé), la connexion est bloquée **avant** l'envoi du mot de passe. Les paquets falsifiés, rejoués ou usurpés déclenchent une alerte et une notification. Journal visuel en couleurs.
 
-**Côté FortiGate**, la Phase 1 doit être en IKEv2, PSK + EAP, avec AES-256 / SHA-256 / groupe DH 20.
+**Côté FortiGate**, la Phase 1 doit être en IKEv2, PSK + EAP, avec les algorithmes choisis dans la connexion (carte « Chiffrement », par défaut AES-256 / SHA-256 / groupe DH 21).
 
 **Compiler** : installer le SDK .NET 8, puis lancer `./publish.ps1`. Les tests sont exécutés, puis tous les paquets sont produits dans `dist\` : installeur et zip portable pour Windows, `.deb`, paquet Arch et archive pour Linux.
 

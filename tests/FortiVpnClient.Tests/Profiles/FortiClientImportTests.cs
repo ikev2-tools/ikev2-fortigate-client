@@ -91,7 +91,7 @@ public class FortiClientImportTests
         var c = r.Connections[0];
         Assert.Contains(c.Warnings, x => x.Contains("3DES", StringComparison.OrdinalIgnoreCase));
         Assert.Contains(c.Warnings, x => x.Contains("5"));
-        Assert.Equal(FortiVpnClient.Core.Ike.IkeSuite.Default, c.Profile.GetIkeSuite());
+        Assert.Equal(FortiVpnClient.Core.Ike.DhGroup.Ecp521, c.Profile.DhGroup);
     }
 
     [Fact]

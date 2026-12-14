@@ -202,7 +202,7 @@ public static class FortiClientImport
         return hash is null ? null : (enc.Value, hash.Value);
     }
 
-    // DH group FortiClient « 20;21; » ou « 20 » : le premier groupe géré est repris (20 s'il y est)
+    // DH group FortiClient « 20;21; » ou « 20 » : 21 s'il y est, sinon 20, sinon le premier groupe géré
     private static void ApplyDhGroup(VpnProfile profile, XElement ike, List<string> warnings)
     {
         var groups = (((string?)ike.Element("dhgroup")) ?? "")
@@ -212,10 +212,11 @@ public static class FortiClientImport
             .Select(g => int.TryParse(g, NumberStyles.None, CultureInfo.InvariantCulture, out int n) ? n : -1)
             .Where(n => Enum.IsDefined(typeof(DhGroup), n)).Select(n => (DhGroup)n).ToList();
         if (supported.Count == 0)
-            warnings.Add(Loc.T($"groupe DH du FortiGate ({string.Join(", ", groups)}) non géré : groupe 20 gardé",
-                               $"FortiGate DH group ({string.Join(", ", groups)}) not supported: group 20 kept"));
+            warnings.Add(Loc.T($"groupe DH du FortiGate ({string.Join(", ", groups)}) non géré : groupe 21 gardé",
+                               $"FortiGate DH group ({string.Join(", ", groups)}) not supported: group 21 kept"));
         else
-            profile.DhGroup = supported.Contains(DhGroup.Ecp384) ? DhGroup.Ecp384 : supported[0];
+            profile.DhGroup = supported.Contains(DhGroup.Ecp521) ? DhGroup.Ecp521
+                : supported.Contains(DhGroup.Ecp384) ? DhGroup.Ecp384 : supported[0];
     }
 
     private static string Trim(string name)

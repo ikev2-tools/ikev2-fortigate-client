@@ -160,7 +160,7 @@ public partial class ProfileEditorWindow : Window
                 : _transport == VpnTransport.Udp ? (_existing?.TcpPort ?? VpnProfile.DefaultTcpPort) : 0,
             IkeEncryption = AlgorithmChoices.Selected(IkeEncryptionBox.SelectedItem, IkeSuite.Default.Encryption),
             IkeHash = AlgorithmChoices.Selected(IkeHashBox.SelectedItem, IkeSuite.Default.Hash),
-            DhGroup = AlgorithmChoices.Selected(DhGroupBox.SelectedItem, IkeSuite.Default.Group),
+            DhGroup = AlgorithmChoices.Selected(DhGroupBox.SelectedItem, VpnProfile.DefaultDhGroup),
             EspEncryption = AlgorithmChoices.Selected(EspEncryptionBox.SelectedItem, EspSuite.Default.Encryption),
             EspIntegrity = AlgorithmChoices.Selected(EspIntegrityBox.SelectedItem, EspSuite.Default.Integrity)
         };

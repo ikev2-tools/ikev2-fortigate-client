@@ -11,7 +11,7 @@ public enum VpnTransport { Udp = 0, Tcp = 1, Auto = 2 }
 
 // Profil de connexion. Ne contient AUCUN secret : la PSK et le mot de passe sont dans des entrées
 // séparées du coffre Windows. Le profil lui-même (serveur compris) est aussi stocké dans le coffre.
-public sealed class VpnProfile
+public sealed class VpnProfile : IJsonOnDeserializing
 {
     public Guid Id { get; set; } = Guid.NewGuid();
     public string Name { get; set; } = "";
@@ -24,11 +24,18 @@ public sealed class VpnProfile
     public int TcpPort { get; set; } = DefaultTcpPort;   // doit correspondre à « ike-tcp-port » du FortiGate
     public const int DefaultTcpPort = 443;
 
-    // Algorithmes (doivent correspondre à la Phase 1 / Phase 2 du FortiGate). Les valeurs par défaut sont
-    // celles des versions précédentes : AES-256-CBC / SHA-256 / DH 20, tunnel AES-256-CBC / SHA-256.
+    // Algorithmes (doivent correspondre à la Phase 1 / Phase 2 du FortiGate). Par défaut : AES-256-CBC /
+    // SHA-256, tunnel AES-256-CBC / SHA-256, et DH 21 pour une nouvelle connexion (voir DefaultDhGroup).
     public EncryptionAlgorithm IkeEncryption { get; set; } = IkeSuite.Default.Encryption;
     public IntegrityAlgorithm IkeHash { get; set; } = IkeSuite.Default.Hash;
-    public DhGroup DhGroup { get; set; } = IkeSuite.Default.Group;
+    public DhGroup DhGroup { get; set; } = DefaultDhGroup;
+
+    // Nouvelles connexions : DH 21 (ECP-521). Un profil enregistré avant le choix des algorithmes (champ
+    // DhGroup absent du JSON : coffre, export .fvpn, ancienne application) garde DH 20, le seul groupe utilisé
+    // jusque-là : sa connexion continue de marcher sans rien changer au FortiGate.
+    public const DhGroup DefaultDhGroup = DhGroup.Ecp521;
+    void IJsonOnDeserializing.OnDeserializing() => DhGroup = IkeSuite.Default.Group;
+
     public EncryptionAlgorithm EspEncryption { get; set; } = EspSuite.Default.Encryption;
     public IntegrityAlgorithm EspIntegrity { get; set; } = EspSuite.Default.Integrity;
 

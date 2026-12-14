@@ -79,7 +79,7 @@ public static class CryptoAlgorithms
     };
     public static readonly IReadOnlyList<DhGroup> Groups = new[]
     {
-        DhGroup.Ecp384, DhGroup.Ecp256, DhGroup.Ecp521, DhGroup.Curve25519, DhGroup.Curve448,
+        DhGroup.Ecp521, DhGroup.Ecp384, DhGroup.Ecp256, DhGroup.Curve25519, DhGroup.Curve448,
         DhGroup.Modp2048, DhGroup.Modp3072, DhGroup.Modp4096, DhGroup.Modp6144, DhGroup.Modp8192,
     };
 
