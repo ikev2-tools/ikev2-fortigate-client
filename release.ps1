@@ -59,7 +59,10 @@ $body = $m.Groups[1].Value.Trim() + "`n`n---`n**Vérifier un téléchargement** 
 # --- tag + Release
 if (-not (git -C $root tag --list $tag)) {
     git -C $root tag -a $tag -m "FortiVpnClient $Version"
-    git -C $root push origin $tag
+    $ErrorActionPreference = 'Continue'
+    git -C $root push --quiet origin $tag 2>&1 | Out-Null
+    $ErrorActionPreference = 'Stop'
+    if ($LASTEXITCODE) { throw "Impossible de pousser le tag $tag." }
 }
 $files = Get-ChildItem $out -File | Where-Object Name -ne 'NOTES.md' | ForEach-Object FullName
 $ghArgs = @('release', 'create', $tag) + $files + @('--title', "FortiVpnClient $Version", '--notes-file', $notes, '--verify-tag')
