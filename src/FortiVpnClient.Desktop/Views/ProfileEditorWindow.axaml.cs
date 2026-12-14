@@ -42,7 +42,25 @@ public partial class ProfileEditorWindow : Window
         }
         VaultHint.Text = Tr.T(DesktopViewModel.ServerSideProfiles ? "VaultHintLinux" : "VaultHint");
         UpdateTransport();
-        Opened += (_, _) => NameBox.Focus();
+
+        // Jamais plus haute que l'écran : sur un portable, les cartes défilent et les boutons restent visibles.
+        // Estimation tout de suite (écran principal), puis correction d'après l'écran réel une fois ouverte.
+        FitToScreen();
+        Opened += (_, _) =>
+        {
+            FitToScreen();
+            NameBox.Focus();
+        };
+    }
+
+    private const double ScreenMargin = 16;
+
+    private void FitToScreen()
+    {
+        var screen = Screens.ScreenFromWindow(this) ?? Screens.Primary;
+        if (screen is null || screen.Scaling <= 0) return;
+        double height = screen.WorkingArea.Height / screen.Scaling;
+        if (height > 0) MaxHeight = Math.Max(MinHeight, height - ScreenMargin);
     }
 
     private void Transport_Click(object? sender, RoutedEventArgs e)

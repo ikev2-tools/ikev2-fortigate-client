@@ -35,15 +35,28 @@
         </Style>
     </Window.Resources>
 
-    <StackPanel Margin="24,22,24,22">
+    <!-- En-tête en haut, Enregistrer / Annuler (et les erreurs) toujours visibles en bas ; entre les deux,
+         les cartes défilent si l'écran est trop petit (MaxHeight fixée au démarrage d'après la zone de travail). -->
+    <Grid Margin="24,22,24,22">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+
         <!-- En-tête -->
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
             <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
                 <TextBlock Style="{StaticResource Icon}" Text="&#xE774;" FontSize="17" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center"/>
             </Border>
             <TextBlock x:Name="HeaderText" FontSize="19" FontWeight="SemiBold"
                        Foreground="{DynamicResource RoseDeep}" VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
+
+        <!-- Cartes : la barre de défilement se loge dans la marge droite de la fenêtre -->
+        <ScrollViewer x:Name="FieldsScroll" Grid.Row="1" Margin="0,0,-16,0" Focusable="False"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,16,0">
 
         <!-- Connexion -->
         <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,6,20,18" Margin="0,10,0,0"
@@ -109,18 +122,24 @@
                 <TextBlock Style="{StaticResource Hint}" Text="{Binding [VaultHint], Source={x:Static loc:Tr.I}}"/>
             </StackPanel>
         </Border>
-
-        <!-- Erreurs de saisie -->
-        <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
-                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" Visibility="Collapsed">
-            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
-        </Border>
-
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
-            <Button IsCancel="True" Style="{StaticResource SecondaryButton}" Padding="18,8" Margin="0,0,10,0"
-                    Content="{Binding [Cancel], Source={x:Static loc:Tr.I}}"/>
-            <Button IsDefault="True" Click="Save_Click" Style="{StaticResource PrimaryButton}" Padding="24,9" FontSize="14"
-                    Content="{Binding [Save], Source={x:Static loc:Tr.I}}"/>
         </StackPanel>
-    </StackPanel>
+        </ScrollViewer>
+
+        <!-- Bas de fenêtre, toujours visible : erreurs de saisie puis boutons -->
+        <StackPanel Grid.Row="2">
+            <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
+                    BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" Visibility="Collapsed">
+                <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                </ScrollViewer>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0">
+                <Button IsCancel="True" Style="{StaticResource SecondaryButton}" Padding="18,8" Margin="0,0,10,0"
+                        Content="{Binding [Cancel], Source={x:Static loc:Tr.I}}"/>
+                <Button IsDefault="True" Click="Save_Click" Style="{StaticResource PrimaryButton}" Padding="24,9" FontSize="14"
+                        Content="{Binding [Save], Source={x:Static loc:Tr.I}}"/>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
 </Window>

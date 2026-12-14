@@ -7,15 +7,22 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/FortiVpnClient.png"
         Background="{DynamicResource Blush}" Foreground="{DynamicResource Ink}">
 
-    <StackPanel Margin="24,22,24,22">
+    <!-- En-tête en haut, Enregistrer / Annuler (et les erreurs) toujours visibles en bas ; entre les deux,
+         les cartes défilent si l'écran est trop petit (MaxHeight fixée à l'ouverture d'après la zone de travail). -->
+    <Grid RowDefinitions="Auto,*,Auto" Margin="24,22,24,22">
         <!-- En-tête -->
-        <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
+        <StackPanel Grid.Row="0" Orientation="Horizontal" Margin="0,0,0,8">
             <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
                 <Path Classes="icon" Data="{x:Static t:Icons.Network}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
             </Border>
             <TextBlock x:Name="HeaderText" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}"
                        VerticalAlignment="Center" Margin="12,0,0,0"/>
         </StackPanel>
+
+        <!-- Cartes : la barre de défilement se loge dans la marge droite de la fenêtre -->
+        <ScrollViewer x:Name="FieldsScroll" Grid.Row="1" Margin="0,0,-16,0"
+                      VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Margin="0,0,16,0">
 
         <!-- Connexion -->
         <Border Classes="card" CornerRadius="18" Padding="20,6,20,18" Margin="0,10,0,0">
@@ -69,16 +76,22 @@
                 <TextBlock x:Name="VaultHint" Classes="hint"/>
             </StackPanel>
         </Border>
-
-        <!-- Erreurs de saisie -->
-        <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
-                BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" IsVisible="False">
-            <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
-        </Border>
-
-        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0" Spacing="10">
-            <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
-            <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Padding="24,9" FontSize="14" Click="Save_Click" l:L.Key="Save"/>
         </StackPanel>
-    </StackPanel>
+        </ScrollViewer>
+
+        <!-- Bas de fenêtre, toujours visible : erreurs de saisie puis boutons -->
+        <StackPanel Grid.Row="2">
+            <Border x:Name="ErrorPanel" Background="{DynamicResource ErrorBack}" BorderBrush="{DynamicResource ErrorBorder}"
+                    BorderThickness="1" CornerRadius="12" Padding="12,10" Margin="0,12,0,0" IsVisible="False">
+                <ScrollViewer MaxHeight="110" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <TextBlock x:Name="ErrorText" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                </ScrollViewer>
+            </Border>
+
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0" Spacing="10">
+                <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
+                <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Padding="24,9" FontSize="14" Click="Save_Click" l:L.Key="Save"/>
+            </StackPanel>
+        </StackPanel>
+    </Grid>
 </Window>

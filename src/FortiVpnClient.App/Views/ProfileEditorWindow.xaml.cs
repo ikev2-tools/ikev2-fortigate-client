@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Interop;
 using System.Windows.Media;
 using FortiVpnClient.App.Localization;
 using FortiVpnClient.Core.Profiles;
@@ -46,7 +47,22 @@ public partial class ProfileEditorWindow : Window
             ImportLegacyHint.Visibility = Visibility.Visible;
         }
 
+        // Jamais plus haute que l'écran : sur un portable, les cartes défilent et les boutons restent visibles
+        MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - ScreenMargin);
+        SourceInitialized += (_, _) => FitToScreen();
         Loaded += (_, _) => NameBox.Focus();
+    }
+
+    private const double ScreenMargin = 16;
+
+    // Zone de travail de l'écran de la fenêtre parente (ou de celle-ci), convertie en unités WPF
+    private void FitToScreen()
+    {
+        var anchor = Owner ?? (Window)this;
+        IntPtr handle = new WindowInteropHelper(anchor).Handle;
+        if (handle == IntPtr.Zero || PresentationSource.FromVisual(this)?.CompositionTarget is not { } target) return;
+        double height = System.Windows.Forms.Screen.FromHandle(handle).WorkingArea.Height * target.TransformFromDevice.M22;
+        if (height > 0) MaxHeight = Math.Max(MinHeight, height - ScreenMargin);
     }
 
     private VpnTransport _transport = VpnTransport.Udp;
