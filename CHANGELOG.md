@@ -2,6 +2,20 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.4.0] - 2026-12-14
+
+### Ajouté
+- **Algorithmes au choix pour chaque connexion** ([#2](https://github.com/ikev2-tools/ikev2-fortigate-client/issues/2)) : nouvelle carte « Chiffrement » dans la fiche de connexion (Windows, Linux et `fortivpn` en ligne de commande).
+  - Phase 1 : AES-128/192/256-CBC ou AES-128/256-GCM ; hachage SHA-1, SHA-256, SHA-384 ou SHA-512 ; groupe DH 14 à 18 (MODP), 19 à 21 (ECP), 31 (Curve25519) ou 32 (Curve448).
+  - Phase 2 (tunnel ESP) : AES-CBC ou AES-GCM ; intégrité SHA-1 à SHA-512.
+  - Par défaut : AES-256-CBC / SHA-256 / **DH 21** pour une nouvelle connexion. Les connexions déjà enregistrées gardent DH 20 et marchent comme avant.
+  - L'import FortiClient (`.conf`) reprend les algorithmes du fichier.
+  - Le journal indique les algorithmes utilisés à chaque connexion.
+- **Mise à jour directe dans l'application** (version portable Windows) : quand une nouvelle version existe, l'application propose de l'installer. Si tu acceptes, elle télécharge la version portable depuis GitHub, vérifie son empreinte SHA-256 (`SHA256SUMS.txt`), la version du programme et la signature de `wintun.dll`, remplace ses fichiers (retour en arrière en cas d'échec), coupe proprement les connexions VPN et redémarre. Version installée et Linux : le bouton ouvre la page de la Release, comme avant.
+
+### Corrigé
+- **Fenêtre de connexion plus haute que l'écran** sur les portables ([#1](https://github.com/ikev2-tools/ikev2-fortigate-client/issues/1)) : les champs défilent, les boutons Annuler / Enregistrer restent toujours visibles en bas.
+
 ## [1.3.0] - 2026-12-14
 
 ### Ajouté

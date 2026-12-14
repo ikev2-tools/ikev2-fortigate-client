@@ -23,7 +23,7 @@
     <NoWarn>$(NoWarn);WFAC010</NoWarn>
 
     <!-- Informations visibles dans les propriétés du fichier -->
-    <Version>1.3.0</Version>
+    <Version>1.4.0</Version>
     <Product>FortiVpnClient</Product>
     <Description>Client VPN IKEv2 pour FortiGate</Description>
     <Copyright>MIT License</Copyright>
