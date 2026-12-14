@@ -9,7 +9,10 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>FortiVpnClient.Desktop</RootNamespace>
     <AssemblyName>fortivpn-gui</AssemblyName>
-    <Version>1.0.0</Version>
+    <!-- Pas de « startup hooks » (DOTNET_STARTUP_HOOKS) : aucune DLL étrangère chargée au démarrage
+         par une variable d'environnement (le service et le moteur tournent avec des droits élevés) -->
+    <StartupHookSupport>false</StartupHookSupport>
+    <Version>1.2.0</Version>
     <Product>FortiVpnClient</Product>
     <Description>Client VPN IKEv2 pour FortiGate</Description>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>

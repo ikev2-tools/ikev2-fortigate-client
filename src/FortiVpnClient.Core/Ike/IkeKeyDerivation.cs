@@ -29,14 +29,14 @@ public static class IkeKeyDerivation
 
         // keymat = prf+(SKEYSEED, Ni | Nr | SPIi | SPIr), 7 clés de 32 octets
         byte[] keymat = PrfPlus(skeyseed, Concat(nonces, spis), 7 * KeyLength);
-        Array.Clear(skeyseed);
+        CryptographicOperations.ZeroMemory(skeyseed);
         try
         {
             return Split(keymat);
         }
         finally
         {
-            Array.Clear(keymat);   // les clés ci-dessous sont des copies
+            CryptographicOperations.ZeroMemory(keymat);   // les clés ci-dessous sont des copies
         }
     }
 
@@ -51,7 +51,7 @@ public static class IkeKeyDerivation
         }
         finally
         {
-            Array.Clear(padded);
+            CryptographicOperations.ZeroMemory(padded);
         }
     }
 
@@ -59,8 +59,8 @@ public static class IkeKeyDerivation
 
     public static void Wipe(IkeKeyMaterial k)
     {
-        Array.Clear(k.SkD); Array.Clear(k.SkAi); Array.Clear(k.SkAr);
-        Array.Clear(k.SkEi); Array.Clear(k.SkEr); Array.Clear(k.SkPi); Array.Clear(k.SkPr);
+        CryptographicOperations.ZeroMemory(k.SkD); CryptographicOperations.ZeroMemory(k.SkAi); CryptographicOperations.ZeroMemory(k.SkAr);
+        CryptographicOperations.ZeroMemory(k.SkEi); CryptographicOperations.ZeroMemory(k.SkEr); CryptographicOperations.ZeroMemory(k.SkPi); CryptographicOperations.ZeroMemory(k.SkPr);
     }
 
     private static IkeKeyMaterial Split(byte[] keymat)
@@ -82,15 +82,29 @@ public static class IkeKeyDerivation
         byte[] previous = Array.Empty<byte>();
         int offset = 0;
 
+        // Les blocs T et les concaténations contiennent de la matière de clé : effacés au fur et à mesure
         for (byte counter = 1; offset < length; counter++)
         {
-            previous = HMACSHA256.HashData(key, Concat(previous, seed, new[] { counter }));
+            byte[] input = Concat(previous, seed, new[] { counter });
+            byte[] block = HMACSHA256.HashData(key, input);
+            CryptographicOperations.ZeroMemory(input);
+            CryptographicOperations.ZeroMemory(previous);
+            previous = block;
             int n = Math.Min(previous.Length, length - offset);
             Array.Copy(previous, 0, output, offset, n);
             offset += n;
         }
+        CryptographicOperations.ZeroMemory(previous);
 
         return output;
+    }
+
+    // SK_pi / SK_pr ne servent qu'aux AUTH de l'authentification (pas de renégociation dans ce client) :
+    // effacées dès qu'elle est terminée
+    public static void WipeAuthKeys(IkeKeyMaterial k)
+    {
+        CryptographicOperations.ZeroMemory(k.SkPi);
+        CryptographicOperations.ZeroMemory(k.SkPr);
     }
 
     private static byte[] Concat(params byte[][] parts)

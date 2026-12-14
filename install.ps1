@@ -72,6 +72,62 @@ foreach ($f in 'FortiVpnClient.exe', 'FortiVpnClient.Service.exe', 'wintun.dll')
     }
 }
 
+# wintun.dll est chargé par le service (compte Système) : seule la DLL officielle, signée par WireGuard LLC,
+# est acceptée (même contrôle que publish.ps1). Un dossier d'installation modifié est refusé.
+$wintunSig = Get-AuthenticodeSignature (Join-Path $source 'wintun.dll')
+if ($wintunSig.Status -ne 'Valid' -or $null -eq $wintunSig.SignerCertificate -or
+    $wintunSig.SignerCertificate.Subject -notlike '*WireGuard LLC*') {
+    throw "wintun.dll n'a pas une signature WireGuard LLC valide ($($wintunSig.Status)) : installation refusée."
+}
+
+# Dossier des données de la machine (empreintes des FortiGate, lues par le service) : créé ici, avant tout
+# autre programme, avec des droits protégés (Système et Administrateurs seulement, propriétaire Administrateurs).
+# ProgramData est ouvert en écriture aux utilisateurs : un dossier créé d'avance par un autre compte est repris
+# et vidé (son contenu n'est pas digne de confiance) ; un lien (jonction) à cet endroit est supprimé.
+function Protect-DataDirectory {
+    $dataDir = Join-Path $env:ProgramData 'FortiVpnClient'
+    $system  = New-Object Security.Principal.SecurityIdentifier 'S-1-5-18'
+    $admins  = New-Object Security.Principal.SecurityIdentifier 'S-1-5-32-544'
+
+    if (Test-Path -LiteralPath $dataDir) {
+        $item = Get-Item -LiteralPath $dataDir -Force
+        if ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+            Write-Host "Lien suspect supprimé : $dataDir" -ForegroundColor Yellow
+            [IO.Directory]::Delete($dataDir, $false)   # supprime le lien lui-même, jamais sa cible
+        }
+    }
+
+    $untrusted = $false
+    if (Test-Path -LiteralPath $dataDir) {
+        $owner = $null
+        try { $owner = (Get-Acl -LiteralPath $dataDir).GetOwner([Security.Principal.SecurityIdentifier]) } catch { }
+        if ($null -eq $owner -or -not ($owner.Equals($system) -or $owner.Equals($admins))) {
+            $untrusted = $true
+            Write-Host "Dossier $dataDir créé par un autre compte : repris et vidé." -ForegroundColor Yellow
+            takeown.exe /F $dataDir /A | Out-Null
+        }
+    } else {
+        New-Item -ItemType Directory -Path $dataDir | Out-Null
+    }
+
+    $acl = New-Object Security.AccessControl.DirectorySecurity
+    $acl.SetOwner($admins)
+    $acl.SetAccessRuleProtection($true, $false)
+    foreach ($sid in $system, $admins) {
+        $acl.AddAccessRule((New-Object Security.AccessControl.FileSystemAccessRule($sid, 'FullControl',
+            'ContainerInherit,ObjectInherit', 'None', 'Allow')))
+    }
+    Set-Acl -LiteralPath $dataDir -AclObject $acl
+
+    if ($untrusted) {
+        Get-ChildItem -LiteralPath $dataDir -Force | ForEach-Object {
+            if ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) { $_.Delete() }   # le lien seul
+            else { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+        }
+    }
+}
+Protect-DataDirectory
+
 # Fichiers (remplace l'ancienne version)
 Remove-ServiceEntry
 if (Test-Path $target) { Remove-Item $target -Recurse -Force }

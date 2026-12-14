@@ -265,6 +265,12 @@ public static class IkeConnector
     }
 }
 
+// Paquet trop grand pour une trame TCP (64 Ko) : seul ce paquet est abandonné, la session continue
+public sealed class PacketTooLargeException : Exception
+{
+    public PacketTooLargeException(string message) : base(message) { }
+}
+
 internal static class Framing
 {
     public static byte[] WithMarker(byte[] message)
@@ -284,7 +290,7 @@ internal static class Framing
     {
         int length = 2 + (ike ? 4 : 0) + data.Length;
         if (length > ushort.MaxValue)
-            throw new InvalidOperationException(Loc.T($"Paquet trop grand pour une trame TCP ({length} octets).",
+            throw new PacketTooLargeException(Loc.T($"Paquet trop grand pour une trame TCP ({length} octets).",
                                                       $"Packet too large for a TCP frame ({length} bytes)."));
         var frame = new byte[length];
         BinaryPrimitives.WriteUInt16BigEndian(frame, (ushort)length);

@@ -24,6 +24,8 @@ public static class RoutePlanner
     public const int MinPrefixLength = 8;
     // Plafond de l'espace routé : l'équivalent d'un /8 (16,7 millions d'adresses)
     public const ulong MaxTotalAddresses = 1UL << 24;
+    // Plafond du nombre de routes posées
+    public const int MaxRoutes = 256;
 
     // Plages qui ne doivent jamais passer dans le tunnel
     private static readonly Ipv4Subnet[] Reserved =
@@ -65,6 +67,14 @@ public static class RoutePlanner
         {
             error = Loc.T("le FortiGate accorde tout le trafic (0.0.0.0/0) sans liste split tunnel : non géré, tout ton trafic passerait par le site",
                     "the FortiGate grants all traffic (0.0.0.0/0) without a split-tunnel list: not supported, all your traffic would go through the site");
+            return null;
+        }
+
+        // Nombre de routes plafonné : une liste démesurée ralentirait la configuration et noierait la table de routage
+        if (routes.Count > MaxRoutes)
+        {
+            error = Loc.T($"le FortiGate accorde {routes.Count} réseaux, plus que le maximum autorisé ({MaxRoutes}) : refusé",
+                $"the FortiGate grants {routes.Count} networks, more than the allowed maximum ({MaxRoutes}): refused");
             return null;
         }
 
@@ -172,4 +182,49 @@ public static class RoutePlanner
     }
 
     private static bool IsTooWide(Ipv4Subnet s) => s.PrefixLength < MinPrefixLength;
+
+    // IP interne attribuée par le FortiGate (Config Mode), vérifiée avant d'être posée sur l'interface :
+    // adresse IPv4 unicast hors plages spéciales, différente de l'adresse du FortiGate, et libre sur ce PC
+    // (ni sur une interface active, ni sur une autre connexion de l'application). Une adresse déjà prise
+    // détournerait le trafic de cette interface (ou la configuration la retirerait à l'autre).
+    // Renvoie null si l'adresse convient, sinon le message d'erreur.
+    public static string? CheckAssignedIp(
+        IPAddress? ip, IPAddress server,
+        IReadOnlyList<(string Interface, IPAddress Address)>? activeAddresses = null,
+        IReadOnlyList<TunnelClaim>? otherTunnels = null)
+    {
+        if (ip is null || ip.AddressFamily != AddressFamily.InterNetwork)
+            return Loc.T($"le FortiGate a attribué une adresse interne qui n'est pas IPv4 ({ip}) : refusé",
+                         $"the FortiGate assigned an internal address that is not IPv4 ({ip}): refused");
+        if (Reserved.Any(r => r.Contains(ip)))
+            return Loc.T($"le FortiGate a attribué une adresse interne spéciale ({ip} : boucle locale, lien local, multicast ou diffusion) : refusé",
+                         $"the FortiGate assigned a special internal address ({ip}: loopback, link-local, multicast or broadcast): refused");
+        if (ip.Equals(server))
+            return Loc.T($"le FortiGate a attribué comme adresse interne sa propre adresse ({ip}) : refusé",
+                         $"the FortiGate assigned its own address as the internal address ({ip}): refused");
+        var tunnel = otherTunnels?.FirstOrDefault(t => ip.Equals(t.AssignedIp));
+        if (tunnel is not null)
+            return Loc.T($"l'adresse interne attribuée ({ip}) est déjà celle de la connexion « {tunnel.Name} » : refusé",
+                         $"the assigned internal address ({ip}) already belongs to connection \"{tunnel.Name}\": refused");
+        foreach (var (name, address) in activeAddresses ?? [])
+            if (ip.Equals(address))
+                return Loc.T($"l'adresse interne attribuée ({ip}) est déjà utilisée par l'interface active « {name} » de ce PC : refusé",
+                             $"the assigned internal address ({ip}) is already used by the active interface \"{name}\" on this PC: refused");
+        return null;
+    }
+
+    // Adresses IPv4 des interfaces actives de ce PC (y compris celles des autres connexions de l'application)
+    public static List<(string Interface, IPAddress Address)> ActiveAddresses()
+    {
+        var result = new List<(string, IPAddress)>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up)
+                continue;
+            foreach (var a in nic.GetIPProperties().UnicastAddresses)
+                if (a.Address.AddressFamily == AddressFamily.InterNetwork)
+                    result.Add((nic.Name, a.Address));
+        }
+        return result;
+    }
 }

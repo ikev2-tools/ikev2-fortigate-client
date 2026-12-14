@@ -118,7 +118,10 @@ public static class ProfileStore
 
     // Enregistre le profil. psk / passwordUtf16 : null = garder le secret déjà enregistré.
     // Un nouveau profil doit avoir ses deux secrets. Les tableaux fournis ne sont pas effacés ici.
-    public static void Save(VpnProfile profile, byte[]? psk, byte[]? passwordUtf16)
+    // Serveur ou identifiant modifiés : un secret non fourni n'est PAS gardé, il est effacé (à ressaisir :
+    // l'application le redemande à la connexion), et l'empreinte du FortiGate enregistrée est oubliée.
+    // Renvoie true si des secrets ont été effacés pour cette raison.
+    public static bool Save(VpnProfile profile, byte[]? psk, byte[]? passwordUtf16)
     {
         profile.Name = profile.Name.Trim();
         profile.Server = profile.Server.Trim();
@@ -128,8 +131,12 @@ public static class ProfileStore
             .Select(s => Ipv4Subnet.TryParse(s, out var n, out _) ? n.ToString() : s.Trim())
             .ToList();
 
+        var all = LoadAll();
+        var existing = all.FirstOrDefault(p => p.Id == profile.Id);
+        bool retarget = existing is not null && VpnProfile.SecretsTargetChanged(existing, profile);
+
         var errors = profile.Validate();
-        if (LoadAll().Any(p => p.Id != profile.Id && string.Equals(p.Name, profile.Name, StringComparison.CurrentCultureIgnoreCase)))
+        if (all.Any(p => p.Id != profile.Id && string.Equals(p.Name, profile.Name, StringComparison.CurrentCultureIgnoreCase)))
             errors.Add(Loc.T($"Un profil nommé « {profile.Name} » existe déjà.", $"A profile named \"{profile.Name}\" already exists."));
         if (psk is { Length: 0 }) errors.Add(Loc.T("La PSK ne peut pas être vide.", "The PSK cannot be empty."));
         if (passwordUtf16 is { Length: 0 }) errors.Add(Loc.T("Le mot de passe ne peut pas être vide.", "The password cannot be empty."));
@@ -147,8 +154,18 @@ public static class ProfileStore
         {
             Array.Clear(json);
         }
+        bool wiped = false;
         if (psk is not null) CredentialVault.Write(PskPrefix + profile.Id, VaultUser, psk);
+        else if (retarget && HasPsk(profile.Id)) { CredentialVault.Delete(PskPrefix + profile.Id); wiped = true; }
         if (passwordUtf16 is not null) CredentialVault.Write(EapPrefix + profile.Id, profile.Identity, passwordUtf16);
+        else if (retarget && HasPassword(profile.Id)) { CredentialVault.Delete(EapPrefix + profile.Id); wiped = true; }
+
+        if (retarget)
+        {
+            // Autre serveur : l'ancienne empreinte ne le concerne plus (la prochaine connexion réussie l'enregistrera)
+            try { ServerPinStore.Machine.Forget(profile.Id); } catch (Exception) { }
+        }
+        return wiped;
     }
 
     public static void Delete(Guid id)

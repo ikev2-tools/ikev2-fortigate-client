@@ -8,8 +8,8 @@
 #   dist\FortiVpnClient-portable.zip  application seule, sans installation
 #                                     (demande les droits admin à chaque lancement)
 #   dist\fortivpnclient-linux-x64.tar.gz  version Linux générique (commande + GUI + install.sh)
-#   dist\fortivpnclient_1.0.0_amd64.deb   paquet Debian/Ubuntu  (sudo apt install ./…)
-#   dist\fortivpnclient-1.0.0-1-x86_64.pkg.tar.gz  paquet Arch   (sudo pacman -U …)
+#   dist\fortivpnclient_<version>_amd64.deb   paquet Debian/Ubuntu  (sudo apt install ./…)
+#   dist\fortivpnclient-<version>-1-x86_64.pkg.tar.gz  paquet Arch   (sudo pacman -U …)
 #
 # Aucun .NET à installer sur le PC cible (runtime inclus). Les DLL natives (WPF, wintun.dll) restent à
 # côté de l'exe, sans extraction dans %TEMP%.
@@ -19,6 +19,9 @@ $root = $PSScriptRoot
 $dist = Join-Path $root 'dist'
 $installable = Join-Path $dist 'installable'
 $portable = Join-Path $dist 'portable'
+# Version unique : celle de l'application (src\FortiVpnClient.App\FortiVpnClient.App.csproj)
+$version = ([xml](Get-Content (Join-Path $root 'src\FortiVpnClient.App\FortiVpnClient.App.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version introuvable dans FortiVpnClient.App.csproj" }
 
 Write-Host "Tests..." -ForegroundColor Magenta
 dotnet test (Join-Path $root 'FortiVpnClient.sln') -c Release --nologo -v quiet
@@ -112,10 +115,10 @@ if ($LASTEXITCODE -ne 0) { throw "Échec de la création de $tarball." }
 # Paquets natifs Debian (.deb) et Arch (.pkg.tar.gz), construits depuis les mêmes binaires
 Write-Host "Paquets Linux (.deb, Arch)..." -ForegroundColor Magenta
 dotnet run --project (Join-Path $root 'tools\Packager\Packager.csproj') -c Release -- `
-    $linux (Join-Path $root 'packaging') $dist '1.0.0'
+    $linux (Join-Path $root 'packaging') $dist $version
 if ($LASTEXITCODE -ne 0) { throw "Échec de la création des paquets Linux." }
-$deb = Join-Path $dist 'fortivpnclient_1.0.0_amd64.deb'
-$arch = Join-Path $dist 'fortivpnclient-1.0.0-1-x86_64.pkg.tar.gz'
+$deb = Join-Path $dist "fortivpnclient_${version}_amd64.deb"
+$arch = Join-Path $dist "fortivpnclient-$version-1-x86_64.pkg.tar.gz"
 foreach ($p in $deb, $arch) { if (-not (Test-Path $p)) { throw "Paquet manquant : $p." } }
 # Instructions d'installation et sources PKGBUILD (pour makepkg) à côté des paquets
 Copy-Item (Join-Path $root 'packaging\LISEZMOI-paquets.txt') $dist -Force
@@ -142,6 +145,6 @@ Write-Host "=== Windows (dossier dist\windows) ===" -ForegroundColor Cyan
 Write-Host ("  installable\                   (install.ps1)  {0:N0} Mo" -f ((Get-ChildItem $installable -Recurse | Measure-Object Length -Sum).Sum / 1MB))
 Write-Host ("  FortiVpnClient-portable.zip    {0:N0} Mo" -f ((Get-Item (Join-Path $winDir 'FortiVpnClient-portable.zip')).Length / 1MB))
 Write-Host "=== Linux (dossier dist\linux) ===" -ForegroundColor Cyan
-Write-Host ("  fortivpnclient_1.0.0_amd64.deb              (Debian/Ubuntu)  {0:N0} Mo" -f ((Get-Item (Join-Path $linuxDir (Split-Path $deb -Leaf))).Length / 1MB))
-Write-Host ("  fortivpnclient-1.0.0-1-x86_64.pkg.tar.gz    (Arch)           {0:N0} Mo" -f ((Get-Item (Join-Path $linuxDir (Split-Path $arch -Leaf))).Length / 1MB))
+Write-Host ("  {1,-42} (Debian/Ubuntu)  {0:N0} Mo" -f ((Get-Item (Join-Path $linuxDir (Split-Path $deb -Leaf))).Length / 1MB), (Split-Path $deb -Leaf))
+Write-Host ("  {1,-42} (Arch)           {0:N0} Mo" -f ((Get-Item (Join-Path $linuxDir (Split-Path $arch -Leaf))).Length / 1MB), (Split-Path $arch -Leaf))
 Write-Host  "  fortivpnclient-linux-x64.tar.gz + PKGBUILD  (annexes)"

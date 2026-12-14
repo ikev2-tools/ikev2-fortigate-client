@@ -42,9 +42,10 @@ public static class NetworkConfigurator
     }
 
     // Windows : IP /32 et une route par réseau distant, en ActiveStore (rien n'est conservé après un
-    // redémarrage). On retire d'abord cette IP de nos adaptateurs et de tout adaptateur inactif (session
-    // précédente mal fermée, ou adaptateur FortiClient qui garde la dernière IP du pool : sinon erreur 5010
-    // « L'objet existe déjà »), puis les IP de l'interface courante, enfin on pose la nouvelle.
+    // redémarrage). On retire d'abord cette IP de tout adaptateur inactif (session précédente mal fermée,
+    // ou adaptateur FortiClient qui garde la dernière IP du pool : sinon erreur 5010 « L'objet existe déjà ») ;
+    // si un adaptateur actif la tient (autre VPN, y compris une autre connexion de l'application), refus.
+    // Puis les IP de l'interface courante sont retirées, enfin on pose la nouvelle.
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     private static async Task<string?> ConfigureWindowsAsync(string device, IPAddress tunnelIp, IReadOnlyList<Ipv4Subnet> remoteSubnets)
     {
@@ -74,13 +75,13 @@ public static class NetworkConfigurator
 
     private const string WindowsConfigTemplate = @"
 $ErrorActionPreference = 'Stop'
-# Retire cette IP là où elle traîne ailleurs : nos adaptateurs (session précédente mal fermée) et tout
-# adaptateur inactif (ex. l'adaptateur de FortiClient garde la dernière IP du pool après déconnexion).
-# Un adaptateur actif (Up) qui l'utilise est un vrai conflit : on ne le touche pas.
+# Retire cette IP seulement des adaptateurs INACTIFS (session précédente mal fermée, ou adaptateur de FortiClient
+# qui garde la dernière IP du pool après déconnexion). Un adaptateur actif (Up) qui l'utilise, y compris une autre
+# connexion FortiVpnClient, est un vrai conflit : on ne le touche jamais.
 $busy = $null
 foreach ($c in @(Get-NetIPAddress -IPAddress %IP% -AddressFamily IPv4 -ErrorAction SilentlyContinue | Where-Object InterfaceAlias -ne '%DEVICE%')) {
     $a = Get-NetAdapter -InterfaceIndex $c.InterfaceIndex -IncludeHidden -ErrorAction SilentlyContinue
-    if ($c.InterfaceAlias -like 'FortiVpnClient*' -or -not $a -or $a.Status -ne 'Up') {
+    if (-not $a -or $a.Status -ne 'Up') {
         $c | Remove-NetIPAddress -Confirm:$false -ErrorAction SilentlyContinue
     } else { $busy = $c.InterfaceAlias }
 }

@@ -6,8 +6,9 @@ using FortiVpnClient.Core.Profiles;
 
 namespace FortiVpnClient.Core.Tunnel;
 
-// Réseaux pris par une connexion active (et l'adresse de son FortiGate)
-public sealed record TunnelClaim(Guid ProfileId, string Name, IPAddress Server, IReadOnlyList<Ipv4Subnet> Routes);
+// Réseaux pris par une connexion active (et l'adresse de son FortiGate, et son IP interne si connue)
+public sealed record TunnelClaim(Guid ProfileId, string Name, IPAddress Server, IReadOnlyList<Ipv4Subnet> Routes,
+    IPAddress? AssignedIp = null);
 
 // Connexions actives, pour que deux VPN ne se marchent pas dessus :
 //  - un réseau ne peut appartenir qu'à une seule connexion ;

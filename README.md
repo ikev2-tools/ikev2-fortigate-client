@@ -65,8 +65,11 @@ packaging/, tools/Packager   Linux packages (.deb, Arch)
 
 - Secrets (PSK, password) never appear in logs, and are wiped from memory after use.
 - On Linux the GUI never sees secrets: the root daemon owns the vault and talks to the GUI over a Unix socket restricted to a dedicated group.
-- `.fvpn` exports contain secrets, encrypted with the passphrase you choose: keep that passphrase strong.
-- The PSK is shared by every user of a FortiGate dial-up tunnel, so anyone who knows it could impersonate the gateway. The client therefore pins the gateway (trust on first use): the fingerprint is only stored after a full connection in which the gateway also proved knowledge of your password (MSCHAPv2 + final AUTH), and a mismatch stops the connection before the MSCHAPv2 exchange. Fingerprints are stored on the engine side (`%ProgramData%\FortiVpnClient`, admins only; `/etc/fortivpnclient`, root only). Limit: a gateway holding the PSK and reachable at the *same* address with the *same* identity cannot be told apart. After a legitimate change, use "Trust the new server" (or `sudo fortivpn trust <name>`).
+- `.fvpn` exports contain secrets, encrypted (AES-256-GCM, PBKDF2-SHA256 600 000 iterations) with a passphrase of at least 12 characters.
+- Each connection belongs to the account that created it: other users of the same computer cannot see, export, edit, delete or disconnect it. Changing a connection's server or identity erases its stored secrets.
+- The PSK is shared by every user of a FortiGate dial-up tunnel, so anyone who knows it could impersonate the gateway. The client therefore pins the gateway (trust on first use): the fingerprint is only stored after a full connection in which the gateway also proved knowledge of your password (MSCHAPv2 + final AUTH), and a mismatch stops the connection before the MSCHAPv2 exchange. Fingerprints are stored on the engine side (`%ProgramData%\FortiVpnClient`, admins only, ownership and permissions re-checked on every use; `/etc/fortivpnclient`, root only); an unreadable or tampered store blocks the connection. After a legitimate change, use "Trust the new server" (or `sudo fortivpn trust <name>`).
+- **Limit of PSK + EAP-MSCHAPv2**: an on-path attacker who knows the PSK *and* answers at the gateway's real address with the same identity passes the pin and receives the MSCHAPv2 response, which can be cracked offline. Only certificate-based gateway authentication closes this gap; use strong passwords meanwhile.
+- `wintun.dll` must carry a valid WireGuard LLC signature: it is checked at install time and before every load.
 
 Found a vulnerability? Please open a private security advisory on GitHub rather than a public issue.
 

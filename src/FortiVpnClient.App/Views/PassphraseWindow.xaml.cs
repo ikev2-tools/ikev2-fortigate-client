@@ -1,5 +1,6 @@
 using System.Windows;
 using FortiVpnClient.App.Localization;
+using FortiVpnClient.Core.Profiles;
 
 namespace FortiVpnClient.App.Views;
 
@@ -37,7 +38,8 @@ public partial class PassphraseWindow : Window
         if (pass.Length == 0) { ShowError(Tr.T("PassphraseEmpty")); return; }
         if (_confirm)
         {
-            if (pass.Length < 6) { ShowError(Tr.T("PassphraseTooShort")); return; }
+            if (pass.Length < ProfileExchange.MinPassphraseLength) { ShowError(Tr.T("PassphraseTooShort")); return; }
+            if (ProfileExchange.PassphraseProblem(pass) is not null) { ShowError(Tr.T("PassphraseTooSimple")); return; }
             if (pass != ConfirmBox.Password) { ShowError(Tr.T("PassphraseMismatch")); return; }
         }
         Passphrase = pass;

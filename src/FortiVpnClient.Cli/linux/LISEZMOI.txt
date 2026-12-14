@@ -62,6 +62,12 @@ Sécurité
   comme /etc/wireguard. L'application ne relit jamais les secrets : le service s'en sert lui-même.
 - Le service fortivpnd ne répond qu'à root et aux membres du groupe « fortivpn » (vérifié par le noyau),
   et l'application vérifie qu'elle parle bien à un service root.
+- Chaque compte du groupe gère SES connexions : celles qu'il crée ou importe dans l'application lui
+  appartiennent (lui seul, et root, peut les modifier, les exporter ou les supprimer ; les autres comptes
+  ne les voient pas). Les connexions plus anciennes, ou créées avec « sudo fortivpn add », sont partagées :
+  tout membre du groupe peut s'y connecter, mais seul root peut les modifier, les exporter ou les
+  supprimer (sudo fortivpn edit / export / remove <nom>).
+- Export .fvpn : mot de passe de 12 caractères au moins.
 - Une interface par connexion, qui disparaît (avec son IP et ses routes) à la déconnexion. Un réseau
   ne peut appartenir qu'à une seule connexion : s'il est déjà pris, il reste sur la première.
 - Les services systemd ne gardent que le droit de configurer le réseau.

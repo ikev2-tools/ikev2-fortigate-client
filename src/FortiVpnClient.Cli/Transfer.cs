@@ -90,10 +90,11 @@ internal static class Transfer
     {
         while (true)
         {
-            string a = AskPassphrase(Loc.T("Mot de passe pour protéger le fichier (6 caractères minimum)", "Password to protect the file (6 characters minimum)"));
-            if (a.Length < 6)
+            int min = ProfileExchange.MinPassphraseLength;
+            string a = AskPassphrase(Loc.T($"Mot de passe pour protéger le fichier ({min} caractères minimum)", $"Password to protect the file ({min} characters minimum)"));
+            if (ProfileExchange.PassphraseProblem(a) is { } problem)
             {
-                Console.Error.WriteLine(Loc.T("Trop court : au moins 6 caractères.", "Too short: at least 6 characters."));
+                Console.Error.WriteLine(problem);
                 continue;
             }
             string b = AskPassphrase(Loc.T("Confirme le mot de passe", "Confirm the password"));

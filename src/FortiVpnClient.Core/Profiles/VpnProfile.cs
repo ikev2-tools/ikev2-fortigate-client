@@ -2,6 +2,7 @@ using FortiVpnClient.Core.Localization;
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Text.Json.Serialization;
 
 namespace FortiVpnClient.Core.Profiles;
 
@@ -22,10 +23,31 @@ public sealed class VpnProfile
     public int TcpPort { get; set; } = DefaultTcpPort;   // doit correspondre à « ike-tcp-port » du FortiGate
     public const int DefaultTcpPort = 443;
 
+    // Linux (coffre du service) : compte propriétaire, fixé par le service à la création ou à l'import
+    // (« uid:1000 »). null = connexion partagée (créée avant cette règle, ou en root par la commande fortivpn) :
+    // tout membre du groupe peut s'y connecter, seul root peut la modifier, l'exporter ou la supprimer.
+    // Jamais pris dans un message de l'application ni dans un fichier importé. Absent du JSON si null
+    // (anciens profils inchangés).
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public string? Owner { get; set; }
+
     // Méthode (et non propriété) : ne doit pas être sérialisée dans le coffre
     public IReadOnlyList<Ipv4Subnet> GetSubnets() => Subnets.Select(Ipv4Subnet.Parse).ToList();
 
     public override string ToString() => Name;
+
+    // Copie (export .fvpn : sans propriétaire, propre à cet ordinateur)
+    public VpnProfile CopyWithoutOwner() => new()
+    {
+        Id = Id, Name = Name, Server = Server, Identity = Identity, Subnets = Subnets.ToList(),
+        Transport = Transport, TcpPort = TcpPort, Owner = null
+    };
+
+    // Serveur ou identifiant différents : la PSK et le mot de passe enregistrés ne doivent pas suivre
+    // (ils partiraient vers un autre serveur, ou serviraient à un autre compte)
+    public static bool SecretsTargetChanged(VpnProfile before, VpnProfile after) =>
+        !string.Equals(before.Server.Trim(), after.Server.Trim(), StringComparison.OrdinalIgnoreCase)
+        || !string.Equals(before.Identity.Trim(), after.Identity.Trim(), StringComparison.OrdinalIgnoreCase);
 
     // Vérifie le profil avant enregistrement. Renvoie la liste des problèmes (vide si tout va bien).
     // requireIdentity = false : import d'une connexion à compléter (identifiant saisi plus tard).

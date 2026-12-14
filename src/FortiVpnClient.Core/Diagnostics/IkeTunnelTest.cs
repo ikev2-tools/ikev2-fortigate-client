@@ -1,6 +1,7 @@
 using System;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using FortiVpnClient.Core.Esp;
@@ -26,12 +27,13 @@ public static class IkeTunnelTest
         if (problems.Count > 0)
         {
             log(Loc.T("Profil invalide : ", "Invalid profile: ") + string.Join(" ", problems));
-            if (suppliedPsk is not null) Array.Clear(suppliedPsk);
-            if (suppliedPassword is not null) Array.Clear(suppliedPassword);
+            if (suppliedPsk is not null) CryptographicOperations.ZeroMemory(suppliedPsk);
+            if (suppliedPassword is not null) CryptographicOperations.ZeroMemory(suppliedPassword);
             return;
         }
         var subnets = profile.GetSubnets();
         byte[]? psk = null;
+        IkeKeyMaterial? keys = null;   // effacées à la fin, même en cas d'échec
         IkeChannel? channel = null;   // fermé à la fin, même en cas d'échec
         try
         {
@@ -46,8 +48,8 @@ public static class IkeTunnelTest
                       $"SA_INIT: proposal accepted (channel {start.Channel.Description}, NAT detected: {saInit.NatDetected})"));
 
             byte[] shared = kex.ComputeSharedSecret(parsed.ResponderKePublic);
-            var keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, saInit.ResponderSpi);
-            Array.Clear(shared);
+            keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, saInit.ResponderSpi);
+            CryptographicOperations.ZeroMemory(shared);
             log(Loc.T("Clés IKE dérivées", "IKE keys derived"));
 
             psk = suppliedPsk ?? ProfileStore.LoadPsk(profile.Id);
@@ -97,22 +99,25 @@ public static class IkeTunnelTest
                     var routes = plan.Routes;
                     log(Loc.T($"Routes retenues : {string.Join(", ", routes)} ({plan.Source})", $"Routes kept: {string.Join(", ", routes)} ({plan.Source})"));
                     foreach (var w in plan.Warnings) log($"⚠ {w}");
+                    IPAddress.TryParse(login.AssignedIp, out var tunnelIp);
+                    if (RoutePlanner.CheckAssignedIp(tunnelIp, saInit.Address, RoutePlanner.ActiveAddresses(),
+                            TunnelRegistry.Others(profile.Id)) is { } ipError)
+                        throw new InvalidOperationException(ipError);
 
                     // Tunnel actif 60 s : pinguer une machine du réseau distant pendant ce temps
                     await RunTunnelForAsync(start.Channel, new EspSession(child),
-                        IPAddress.Parse(login.AssignedIp), routes, log, TunnelSeconds);
+                        tunnelIp!, routes, log, TunnelSeconds);
                 }
                 finally
                 {
                     // Fermeture propre côté FortiGate, même en cas d'erreur : évite les SA orphelines
                     log(Loc.T("Fermeture IKE : ", "IKE shutdown: ") + await IkeLogin.SendDeleteAsync(start.Channel, login, saInit, keys));
                     IkeChildSa.Wipe(child);
-                    IkeKeyDerivation.Wipe(keys);
                 }
             }
             finally
             {
-                Array.Clear(pwd);
+                CryptographicOperations.ZeroMemory(pwd);
             }
         }
         catch (Exception ex)
@@ -122,7 +127,11 @@ public static class IkeTunnelTest
         finally
         {
             if (psk is not null)
-                Array.Clear(psk);
+                CryptographicOperations.ZeroMemory(psk);
+            if (suppliedPassword is not null)
+                CryptographicOperations.ZeroMemory(suppliedPassword);   // déjà effacé si utilisé ; sinon (échec précoce) effacé ici
+            if (keys is not null)
+                IkeKeyDerivation.Wipe(keys);
             channel?.Dispose();
         }
     }
@@ -168,8 +177,12 @@ public static class IkeTunnelTest
                     continue;   // IPv6 et autres : non transportés
 
                 // L'ESP part brut (sans marqueur non-ESP) : le canal ajoute seulement son encapsulation
-                channel.SendEsp(esp.Encrypt(ip));
-                sent++;
+                try
+                {
+                    channel.SendEsp(esp.Encrypt(ip));
+                    sent++;
+                }
+                catch (PacketTooLargeException) { }   // trop grand pour une trame TCP : ce paquet seulement
             }
         }
         catch (OperationCanceledException) { }

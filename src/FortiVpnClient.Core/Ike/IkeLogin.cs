@@ -52,6 +52,26 @@ public static class IkeLogin
         int timeoutMs = 5000,
         byte[]? childSpi = null)   // même SPI que le IKE_AUTH précédent (sinon nouveau)
     {
+        // Valeurs intermédiaires dérivées du mot de passe (défi pair, réponse NT et messages qui la portent) :
+        // effacées quoi qu'il arrive. SK_pi / SK_pr ne servent plus après l'authentification : effacées aussi.
+        var scratch = new List<byte[]>();
+        try
+        {
+            return await RunCoreAsync(channel, saInit, keys, firstAuthResponse, nonceI, nonceR, identity,
+                passwordUtf16Le, remoteSubnets, timeoutMs, childSpi, scratch);
+        }
+        finally
+        {
+            foreach (var b in scratch) CryptographicOperations.ZeroMemory(b);
+            IkeKeyDerivation.WipeAuthKeys(keys);
+        }
+    }
+
+    private static async Task<IkeLoginResult> RunCoreAsync(
+        IkeChannel channel, IkeSaInitResponse saInit, IkeKeyMaterial keys, byte[] firstAuthResponse,
+        byte[] nonceI, byte[] nonceR, string identity, byte[] passwordUtf16Le,
+        IReadOnlyList<Ipv4Subnet> remoteSubnets, int timeoutMs, byte[]? childSpi, List<byte[]> scratch)
+    {
         // Automatique : on demande tout (0.0.0.0/0), le FortiGate réduit à son split tunnel
         if (remoteSubnets.Count == 0)
             remoteSubnets = new[] { Ipv4Subnet.Everything };
@@ -62,7 +82,7 @@ public static class IkeLogin
 
         // Message 2 : réponse à EAP-Request/Identity
         byte[] idReq = EapBytes(DecryptInner(firstAuthResponse, keys));
-        if (idReq[0] != EapRequest || idReq[4] != EapTypeIdentity)
+        if (idReq.Length < 5 || idReq[0] != EapRequest || idReq[4] != EapTypeIdentity)
             return Fail(Loc.T("première demande EAP inattendue", "unexpected first EAP request"));
 
         byte[] idRep = BuildEap(EapResponse, idReq[1], EapTypeIdentity, name);
@@ -71,7 +91,11 @@ public static class IkeLogin
         byte[] ch = EapBytes(DecryptInner(raw2, keys));
 
         // Défi MSCHAPv2 : code, id, len(2), type 26, OpCode 1, MS-CHAP-ID, MS-Length(2), Value-Size 16, Value
-        if (ch[0] != EapRequest || ch[4] != EapTypeMschapv2 || ch[5] != 1 || ch[9] != 16)
+        if (ch.Length < 5 || ch[0] != EapRequest || ch[4] != EapTypeMschapv2)
+            return Fail(Loc.T("défi MSCHAPv2 absent ou inattendu", "MSCHAPv2 challenge missing or unexpected"));
+        if (ch.Length < 26)
+            throw new InvalidDataException(Loc.T("Défi MSCHAPv2 tronqué.", "Truncated MSCHAPv2 challenge."));
+        if (ch[5] != 1 || ch[9] != 16)
             return Fail(Loc.T("défi MSCHAPv2 absent ou inattendu", "MSCHAPv2 challenge missing or unexpected"));
 
         byte msChapId = ch[6];
@@ -79,10 +103,14 @@ public static class IkeLogin
 
         // Message 3 : réponse au défi
         byte[] peerChallenge = RandomNumberGenerator.GetBytes(16);
+        scratch.Add(peerChallenge);
         byte[] ntResp = IkeMschapv2.NtResponse(authChallenge, peerChallenge, identity, passwordUtf16Le);
+        scratch.Add(ntResp);
         byte[] value = Concat(peerChallenge, new byte[8], ntResp, new byte[1]);
+        scratch.Add(value);
 
         byte[] resp = new byte[10 + value.Length + name.Length];
+        scratch.Add(resp);
         resp[0] = EapResponse;
         resp[1] = ch[1];
         BinaryPrimitives.WriteUInt16BigEndian(resp.AsSpan(2), (ushort)resp.Length);
@@ -98,6 +126,8 @@ public static class IkeLogin
             IkePayloads.Chain((PayloadType.EAP, resp)), timeoutMs);
         byte[] s = EapBytes(DecryptInner(raw3, keys));
 
+        if (s[0] != EapFailure && s.Length < 9)
+            throw new InvalidDataException(Loc.T("Réponse MSCHAPv2 tronquée.", "Truncated MSCHAPv2 response."));
         if (s[0] == EapFailure)
             throw new IkeCredentialsRejectedException(Loc.T("le FortiGate refuse l'identifiant ou le mot de passe (EAP-Failure)",
                                                             "the FortiGate rejects the username or password (EAP-Failure)"));
@@ -175,7 +205,7 @@ public static class IkeLogin
         }
         finally
         {
-            Array.Clear(msk);
+            CryptographicOperations.ZeroMemory(msk);
         }
 
         bool childAccepted = r5.Any(p => p.Type == PayloadType.SA);
@@ -275,7 +305,7 @@ public static class IkeLogin
             if (code < 16384) throw new IkeNotifyException(code);
         }
         var p = inner.FirstOrDefault(x => x.Type == PayloadType.EAP);
-        if (p.Body is null || p.Body.Length < 5)
+        if (p.Body is null || p.Body.Length < 4)
             throw new InvalidDataException(Loc.T("Payload EAP absent ou trop court.", "EAP payload missing or too short."));
         return p.Body;
     }
@@ -318,22 +348,46 @@ public static class IkeLogin
             IkeConstants.FlagInitiator, msgId, firstType, inner);
 
         await channel.SendIkeAsync(message);
-        return await IkeTransport.ReceiveResponseAsync(channel, timeoutMs, spiI, msgId);
+        // Seule une réponse à l'ICV valide est retenue : un paquet usurpé (même en-tête, ICV faux) est ignoré
+        // et l'attente continue (RFC 7296 §2.21), au lieu de faire échouer l'échange
+        return await IkeTransport.ReceiveResponseAsync(channel, timeoutMs, spiI, msgId, raw => IsAuthentic(raw, keys));
     }
 
-    // Vérifie l'ICV (SK_ar), déchiffre (SK_er) et renvoie les payloads internes
-    internal static List<(byte Type, byte[] Body)> DecryptInner(byte[] raw, IkeKeyMaterial keys)
+    // Vrai si le message chiffré du FortiGate est bien formé et porte un ICV (SK_ar) valide
+    internal static bool IsAuthentic(byte[] raw, IkeKeyMaterial keys)
+    {
+        try
+        {
+            CheckIntegrity(raw, keys);
+            return true;
+        }
+        catch (Exception ex) when (ex is InvalidDataException or CryptographicException) { return false; }
+    }
+
+    // Format du payload SK (seul et dernier payload, IV | chiffré | ICV) puis ICV ; renvoie le corps du SK
+    private static byte[] CheckIntegrity(byte[] raw, IkeKeyMaterial keys)
     {
         var top = IkeParser.ParsePayloads(raw);
         if (top.Count == 0 || top[0].Type != PayloadType.SK)
             throw new InvalidDataException(Loc.T("Réponse IKE_AUTH sans payload SK.", "IKE_AUTH response without SK payload."));
 
-        int icvOffset = raw.Length - IcvLength;
-        byte[] expected = HMACSHA256.HashData(keys.SkAr, raw[..icvOffset]).AsSpan(0, IcvLength).ToArray();
-        if (!CryptographicOperations.FixedTimeEquals(expected, raw[icvOffset..]))
-            throw new CryptographicException(Loc.T("ICV de la réponse invalide.", "Invalid response ICV."));
-
         byte[] sk = top[0].Body;
+        if (IkeHeader.Size + 4 + sk.Length != raw.Length
+            || sk.Length < IvLength + BlockLength + IcvLength
+            || (sk.Length - IvLength - IcvLength) % BlockLength != 0)
+            throw new InvalidDataException(Loc.T($"Payload SK de taille invalide ({sk.Length} octets).", $"SK payload has an invalid size ({sk.Length} bytes)."));
+
+        int icvOffset = raw.Length - IcvLength;
+        byte[] expected = HMACSHA256.HashData(keys.SkAr, raw.AsSpan(0, icvOffset)).AsSpan(0, IcvLength).ToArray();
+        if (!CryptographicOperations.FixedTimeEquals(expected, raw.AsSpan(icvOffset)))
+            throw new CryptographicException(Loc.T("ICV de la réponse invalide.", "Invalid response ICV."));
+        return sk;
+    }
+
+    // Vérifie l'ICV (SK_ar), déchiffre (SK_er) et renvoie les payloads internes
+    internal static List<(byte Type, byte[] Body)> DecryptInner(byte[] raw, IkeKeyMaterial keys)
+    {
+        byte[] sk = CheckIntegrity(raw, keys);
         byte[] plain = AesCbc(keys.SkEr, sk[..IvLength], sk[IvLength..^IcvLength], encrypt: false);
 
         int padLen = plain[^1];

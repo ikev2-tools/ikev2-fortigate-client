@@ -66,10 +66,11 @@ public sealed class Tr : INotifyPropertyChanged
         ["PassphraseEnterIntro"] = ("Saisis le mot de passe qui protège ce fichier.", "Enter the password protecting this file."),
         ["PassphraseLabel"] = ("Mot de passe", "Password"),
         ["PassphraseConfirmLabel"] = ("Confirmer le mot de passe", "Confirm the password"),
-        ["PassphraseExportHint"] = ("Le fichier contient la PSK, l'identifiant et le mot de passe, chiffrés. Sans ce mot de passe, il est illisible : note-le.", "The file holds the PSK, username and password, encrypted. Without this password it is unreadable: note it down."),
+        ["PassphraseExportHint"] = ("Le fichier contient la PSK, l'identifiant et le mot de passe, chiffrés. 12 caractères au moins (une phrase est idéale). Sans ce mot de passe, il est illisible : note-le.", "The file holds the PSK, username and password, encrypted. At least 12 characters (a passphrase is ideal). Without this password it is unreadable: note it down."),
         ["PassphraseImportHint"] = ("C'est le mot de passe choisi au moment de l'export, pas celui du VPN.", "This is the password chosen when exporting, not the VPN password."),
         ["PassphraseEmpty"] = ("Le mot de passe est obligatoire.", "The password is required."),
-        ["PassphraseTooShort"] = ("Choisis un mot de passe d'au moins 6 caractères.", "Choose a password of at least 6 characters."),
+        ["PassphraseTooShort"] = ("Choisis un mot de passe d'au moins 12 caractères.", "Choose a password of at least 12 characters."),
+        ["PassphraseTooSimple"] = ("Ce mot de passe est trop simple : évite un seul caractère répété.", "This password is too simple: avoid a single repeated character."),
         ["PassphraseMismatch"] = ("Les deux mots de passe ne correspondent pas.", "The two passwords do not match."),
 
         ["Edit"] = ("Modifier", "Edit"),

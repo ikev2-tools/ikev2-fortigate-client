@@ -5,12 +5,12 @@ Deux paquets natifs, installés par le gestionnaire de paquets (pas de script) :
 
 Debian / Ubuntu / Mint
 ----------------------
-    sudo apt install ./fortivpnclient_1.0.0_amd64.deb
-  (ou : sudo dpkg -i fortivpnclient_1.0.0_amd64.deb ; sudo apt -f install)
+    sudo apt install ./fortivpnclient_*_amd64.deb
+  (ou : sudo dpkg -i fortivpnclient_*_amd64.deb ; sudo apt -f install)
 
 Arch Linux / Manjaro / EndeavourOS
 ----------------------------------
-    sudo pacman -U fortivpnclient-1.0.0-1-x86_64.pkg.tar.gz
+    sudo pacman -U fortivpnclient-*-1-x86_64.pkg.tar.gz
   (pacman peut afficher un avertissement « pas de .MTREE » : c'est normal pour un
    paquet pré-construit, l'installation se fait quand même.)
 
@@ -21,6 +21,14 @@ Après l'installation (les deux)
   pour piloter le VPN sans être root). Sur Arch, ajoute-toi d'abord :
       sudo usermod -aG fortivpn $USER
 - Ouvre « FortiVpnClient » depuis le menu des applications.
+
+Plusieurs utilisateurs sur le même ordinateur
+---------------------------------------------
+- Les membres du groupe « fortivpn » utilisent les connexions qu'ils ont créées ou importées
+  eux-mêmes (eux seuls, et root, peuvent les modifier, les exporter ou les supprimer), ainsi que
+  les connexions partagées : celles d'avant cette version, ou créées avec « sudo fortivpn add ».
+- Une connexion partagée, ou celle d'un autre utilisateur, ne s'exporte / se modifie / se supprime
+  qu'en root :  sudo fortivpn export <nom> <fichier.fvpn>   (edit, remove, trust de même).
 
 Désinstallation
 ---------------

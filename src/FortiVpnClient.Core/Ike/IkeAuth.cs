@@ -80,7 +80,8 @@ public static class IkeAuth
 
         // 6. Envoi (le canal ajoute son encapsulation), puis réception
         await channel.SendIkeAsync(message);
-        byte[] raw = await IkeTransport.ReceiveResponseAsync(channel, timeoutMs, spiI, 1);
+        // Une réponse à l'ICV faux (usurpée) est ignorée : on continue d'attendre la vraie (RFC 7296 §2.21)
+        byte[] raw = await IkeTransport.ReceiveResponseAsync(channel, timeoutMs, spiI, 1, r => IkeLogin.IsAuthentic(r, keys));
 
         return ParseResponse(raw, saInit, nonceI, keys, psk, childSpi);
     }
@@ -88,34 +89,13 @@ public static class IkeAuth
     private static IkeAuthResult ParseResponse(
         byte[] raw, IkeSaInitResponse saInit, byte[] nonceI, IkeKeyMaterial keys, byte[] psk, byte[] childSpi)
     {
-        var top = IkeParser.ParsePayloads(raw);
-        if (top.Count == 0 || top[0].Type != PayloadType.SK)
-            throw new InvalidDataException(
-                Loc.T($"Réponse IKE_AUTH inattendue (premier payload {(top.Count > 0 ? top[0].Type : 0)}).",
-                      $"Unexpected IKE_AUTH response (first payload {(top.Count > 0 ? top[0].Type : 0)})."));
-
-        // ICV de la réponse, vérifié avec SK_ar
-        int rIcv = raw.Length - IcvLength;
-        byte[] expectedIcv = HMACSHA256.HashData(keys.SkAr, raw[..rIcv]).AsSpan(0, IcvLength).ToArray();
-        if (!CryptographicOperations.FixedTimeEquals(expectedIcv, raw[rIcv..]))
-            throw new CryptographicException(Loc.T("ICV de la réponse invalide : clés ou messages incohérents.",
-                                                   "Invalid response ICV: inconsistent keys or messages."));
-
-        // Déchiffrement avec SK_er
-        byte[] sk = top[0].Body;   // IV | chiffré | ICV
-        byte[] rIv = sk[..IvLength];
-        byte[] rCipher = sk[IvLength..^IcvLength];
-        byte[] plain = AesCbc(keys.SkEr, rIv, rCipher, encrypt: false);
-
-        int padLen = plain[^1];
-        if (padLen + 1 > plain.Length)
-            throw new InvalidDataException(Loc.T("Padding IKE invalide.", "Invalid IKE padding."));
-        byte[] innerR = plain[..^(padLen + 1)];
-
-        var inner = ParseInner(raw[IkeHeader.Size], innerR);
+        // Format du payload SK, ICV (SK_ar), puis déchiffrement (SK_er) : même traitement que les échanges EAP
+        var inner = IkeLogin.DecryptInner(raw, keys);
 
         foreach (var n in inner.Where(p => p.Type == PayloadType.Notify))
         {
+            if (n.Body.Length < 4)
+                throw new InvalidDataException(Loc.T("Payload Notify trop court.", "Notify payload too short."));
             ushort code = BinaryPrimitives.ReadUInt16BigEndian(n.Body.AsSpan(2));
             if (code < 16384)
                 throw new IkeNotifyException(code);
@@ -237,26 +217,6 @@ public static class IkeAuth
         aes.Padding = PaddingMode.None;
         using var transform = encrypt ? aes.CreateEncryptor() : aes.CreateDecryptor();
         return transform.TransformFinalBlock(data, 0, data.Length);
-    }
-
-    private static List<(byte Type, byte[] Body)> ParseInner(byte first, byte[] data)
-    {
-        var list = new List<(byte Type, byte[] Body)>();
-        byte next = first;
-        int off = 0;
-        while (next != PayloadType.None)
-        {
-            if (off + 4 > data.Length)
-                throw new InvalidDataException(Loc.T("Payload interne tronqué.", "Truncated inner payload."));
-            byte nextNext = data[off];
-            int len = BinaryPrimitives.ReadUInt16BigEndian(data.AsSpan(off + 2));
-            if (len < 4 || off + len > data.Length)
-                throw new InvalidDataException(Loc.T($"Longueur de payload interne invalide : {len}.", $"Invalid inner payload length: {len}."));
-            list.Add((next, data[(off + 4)..(off + len)]));
-            next = nextNext;
-            off += len;
-        }
-        return list;
     }
 
     private static byte[] Wrap(byte next, byte[] body)

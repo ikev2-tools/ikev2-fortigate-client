@@ -35,7 +35,7 @@ public static class LegacySecretStore
         }
         finally
         {
-            Array.Clear(utf8);
+            CryptographicOperations.ZeroMemory(utf8);
             Array.Clear(chars);
         }
     }

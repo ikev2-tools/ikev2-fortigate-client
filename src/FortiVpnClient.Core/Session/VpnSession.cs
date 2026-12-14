@@ -3,6 +3,7 @@ using System.Buffers.Binary;
 using System.Linq;
 using System.Net;
 using System.Net.Sockets;
+using System.Security.Cryptography;
 using System.Threading;
 using System.Threading.Tasks;
 using FortiVpnClient.Core.Esp;
@@ -53,7 +54,8 @@ public sealed class VpnSession
     private CancellationTokenSource? _cts;
     private Task? _receiveTask, _maintenanceTask;
     private Thread? _outboundThread;
-    private long _lastRxTick;      // dernier paquet reçu du FortiGate (tout type)
+    private long _lastRxTick;      // dernier paquet authentifié reçu du FortiGate (ESP ou IKE à l'ICV valide)
+    private PeerMessageWindow _peerRequests = new();   // Message ID des requêtes IKE du FortiGate (anti-rejeu)
     private uint _nextMsgId;              // prochain Message ID de NOS requêtes IKE (DPD, Delete)
     private long _dpdPending = -1;        // Message ID de la vérification de présence en attente (-1 = aucune), accès atomique
     private int _dpdAttempts;
@@ -190,8 +192,8 @@ public sealed class VpnSession
         {
             if (State != VpnState.Disconnected)
             {
-                if (suppliedPsk is not null) Array.Clear(suppliedPsk);
-                if (suppliedPassword is not null) Array.Clear(suppliedPassword);
+                if (suppliedPsk is not null) CryptographicOperations.ZeroMemory(suppliedPsk);
+                if (suppliedPassword is not null) CryptographicOperations.ZeroMemory(suppliedPassword);
                 return;
             }
             State = VpnState.Connecting;
@@ -248,7 +250,7 @@ public sealed class VpnSession
 
             byte[] shared = kex.ComputeSharedSecret(parsed.ResponderKePublic);
             _keys = IkeKeyDerivation.Derive(shared, nonceI, parsed.ResponderNonce, spiI, _saInit.ResponderSpi);
-            Array.Clear(shared);
+            CryptographicOperations.ZeroMemory(shared);
 
             Step(ConnectStage.PskAuth);
             var auth = await IkeAuth.RunPskAsync(channel, _saInit, parsed, nonceI, _keys, psk, profile.Identity);
@@ -292,14 +294,22 @@ public sealed class VpnSession
             RoutePlan? plan;
             string? routeError;
             var localNetworks = RoutePlanner.LocalNetworks();
+            var activeAddresses = RoutePlanner.ActiveAddresses();
+            IPAddress.TryParse(AssignedIp, out var assignedIp);
             lock (TunnelRegistry.SyncRoot)
             {
                 var others = TunnelRegistry.Others(profile.Id);
+                // IP interne choisie par le FortiGate : jamais une adresse spéciale ni une adresse déjà prise sur ce PC
+                string? ipError = RoutePlanner.CheckAssignedIp(assignedIp, _saInit.Address, activeAddresses, others);
+                if (ipError is not null)
+                    throw new DiagnosisException(stage, ipError,
+                        Loc.T("Si un autre VPN est connecté, déconnecte-le puis réessaie. Sinon, préviens l'administrateur du FortiGate (plage d'adresses du Config Mode).",
+                              "If another VPN is connected, disconnect it and try again. Otherwise, tell the FortiGate administrator (Config Mode address pool)."));
                 plan = RoutePlanner.Plan(_login.AcceptedSubnets, _login.SplitSubnets, _saInit.Address, out routeError,
                     requested: subnets, localNetworks: localNetworks, otherTunnels: others);
                 if (plan is not null)
                 {
-                    TunnelRegistry.Register(new TunnelClaim(profile.Id, profile.Name, _saInit.Address, plan.Routes));
+                    TunnelRegistry.Register(new TunnelClaim(profile.Id, profile.Name, _saInit.Address, plan.Routes, assignedIp));
                     _claimedId = profile.Id;
                 }
             }
@@ -311,7 +321,7 @@ public sealed class VpnSession
             var routes = plan.Routes;
             _routes = routes;
             Server = _saInit.Address;
-            _assignedIp = BinaryPrimitives.ReadUInt32BigEndian(IPAddress.Parse(AssignedIp).GetAddressBytes());
+            _assignedIp = BinaryPrimitives.ReadUInt32BigEndian(assignedIp!.GetAddressBytes());
             foreach (var w in plan.Warnings)
                 Warn(w, Loc.T("Si tu as besoin de tes appareils locaux pendant la connexion, utilise un autre réseau (partage de connexion) ou change la plage de ta box.", "If you need your local devices while connected, use another network (hotspot) or change your router's address range."));
             foreach (var w in plan.VpnConflicts)
@@ -321,7 +331,7 @@ public sealed class VpnSession
             _tun = TunDevice.Open();
             _deviceName = _tun.Name;
             _log(Loc.T($"Interface réseau : {_deviceName}", $"Network interface: {_deviceName}"));
-            string? netError = await NetworkConfigurator.ConfigureAsync(_deviceName, IPAddress.Parse(AssignedIp), routes);
+            string? netError = await NetworkConfigurator.ConfigureAsync(_deviceName, assignedIp!, routes);
             if (netError is not null)
                 throw new DiagnosisException(stage,
                     Loc.T("le système refuse de configurer l'adresse ou les routes du tunnel", "the system refuses to configure the tunnel address or routes"),
@@ -337,6 +347,7 @@ public sealed class VpnSession
             Volatile.Write(ref _lastRxTick, now);
             Volatile.Write(ref _lastEspRxTick, now);
             _nextMsgId = _login.NextMsgId;
+            _peerRequests = new PeerMessageWindow();
             Volatile.Write(ref _dpdPending, -1);
             _dpdAttempts = 0;
             _dpdAnsweredByPeer = 0;
@@ -372,8 +383,8 @@ public sealed class VpnSession
         }
         finally
         {
-            if (psk is not null) Array.Clear(psk);
-            if (pwd is not null) Array.Clear(pwd);
+            if (psk is not null) CryptographicOperations.ZeroMemory(psk);
+            if (pwd is not null) CryptographicOperations.ZeroMemory(pwd);
         }
     }
 
@@ -518,6 +529,7 @@ public sealed class VpnSession
                 if (IsUnicast(ip)) Interlocked.Increment(ref _unicastOut);
             }
             catch (SocketException) { }
+            catch (PacketTooLargeException) { Interlocked.Increment(ref _tunDrops); }   // ce paquet seulement
             catch (ObjectDisposedException) { break; }
             catch (System.IO.IOException) { if (ct.IsCancellationRequested) break; }   // TCP coupé : la réception le signale
             catch (InvalidOperationException ex)
@@ -554,9 +566,10 @@ public sealed class VpnSession
                 break;
             }
 
-            Volatile.Write(ref _lastRxTick, Environment.TickCount64);
+            // Signe de vie (_lastRxTick) seulement pour un paquet authentifié (ESP ou IKE à l'ICV valide) :
+            // un keepalive ou un paquet usurpé ne doit pas masquer un FortiGate disparu
             if (p.Kind == IkePacketKind.Keepalive)
-                continue;   // keepalive NAT-T
+                continue;   // keepalive NAT-T (non authentifié)
             if (p.Kind == IkePacketKind.Ike)
             {
                 await HandleIkeAsync(p.Data);
@@ -566,6 +579,7 @@ public sealed class VpnSession
             byte[]? ip = esp.Decrypt(p.Data);
             if (ip is null)
                 continue;
+            Volatile.Write(ref _lastRxTick, Environment.TickCount64);
             if (!IsAllowedInbound(ip))
             {
                 Interlocked.Increment(ref _filteredIn);
@@ -752,7 +766,6 @@ public sealed class VpnSession
     public int SecurityAlerts => _attacks.AlertCount;
 
     private AttackDetector _attacks = new();
-    private bool _pinsUnavailable;
 
     private PinCheck CheckServerPin(Guid profileId, ServerPin observed, ConnectStage stage)
     {
@@ -761,14 +774,21 @@ public sealed class VpnSession
         try
         {
             (result, known) = Pins.Check(profileId, observed);
-            _pinsUnavailable = false;
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
-            // Empreintes illisibles (droits) : on n'empêche pas la connexion, mais on le dit
-            _pinsUnavailable = true;
-            _log(Loc.T($"⚠ Empreinte du FortiGate non vérifiable : {ex.Message}", $"⚠ FortiGate fingerprint cannot be checked: {ex.Message}"));
-            return PinCheck.NoPin;
+            // Empreintes présentes mais illisibles, abîmées ou modifiables par un autre compte : on ne peut plus
+            // savoir si c'est le FortiGate habituel. Échec « fermé » : on bloque avant l'envoi du mot de passe.
+            ServerIdentityChanged = true;   // fait apparaître « Faire confiance au nouveau serveur »
+            _log(Loc.T($"🛡 Empreintes des FortiGate connus non vérifiables : {ex.Message}. Connexion bloquée avant l'envoi du mot de passe",
+                       $"🛡 Known FortiGate fingerprints cannot be checked: {ex.Message}. Connection blocked before sending the password"));
+            throw new DiagnosisException(stage,
+                Loc.T("les empreintes des FortiGate connus sont illisibles ou ont été modifiées",
+                      "the known FortiGate fingerprints are unreadable or were tampered with"),
+                Loc.T("Ton mot de passe n'a pas été envoyé. Si tu n'as rien modifié toi-même, préviens l'administrateur. " +
+                      "« Faire confiance au nouveau serveur » remet les empreintes à zéro : la prochaine connexion réussie enregistrera le serveur joint.",
+                      "Your password was not sent. If you did not change anything yourself, tell the administrator. " +
+                      "\"Trust the new server\" resets the fingerprints: the next successful connection will save the server reached."));
         }
         if (result != PinCheck.Changed) return result;
 
@@ -793,7 +813,6 @@ public sealed class VpnSession
 
     private void SaveServerPin(Guid profileId, ServerPin observed)
     {
-        if (_pinsUnavailable) return;
         try
         {
             Pins.Save(profileId, observed);
@@ -866,10 +885,26 @@ public sealed class VpnSession
         catch (Exception ex)
         {
             // Paquet invalide (ICV faux, usurpé...) : ignoré. Journal limité pour ne pas pouvoir être inondé
-            int n = Interlocked.Increment(ref _badIkeMessages);
-            if (n <= 3 || n % 100 == 0)
-                _log(Loc.T($"Message IKE invalide ignoré ({n} au total) : {ex.Message}", $"Invalid IKE message ignored ({n} in total): {ex.Message}"));
+            CountBadIke(ex.Message);
             return;
+        }
+        Volatile.Write(ref _lastRxTick, Environment.TickCount64);   // message authentique : le FortiGate est là
+
+        // Message ID (RFC 7296 §2.3) : requête attendue -> traitée ; requête précédente -> même réponse renvoyée
+        // sans la retraiter ; autre numéro (rejeu d'un ancien message) -> ignorée et comptée
+        switch (_peerRequests.Classify(msgId))
+        {
+            case PeerMessageWindow.Verdict.Retransmit:
+                if (_peerRequests.LastReply is { } cached)
+                {
+                    try { await channel.SendIkeAsync(cached); }
+                    catch (Exception ex) { _log(Loc.T($"Réponse IKE impossible : {ex.Message}", $"IKE response failed: {ex.Message}")); }
+                }
+                return;
+            case PeerMessageWindow.Verdict.Drop:
+                CountBadIke(Loc.T($"numéro de message {msgId} inattendu (attendu {_peerRequests.Expected})",
+                                  $"unexpected message ID {msgId} (expected {_peerRequests.Expected})"));
+                return;
         }
 
         byte replyFirst = PayloadType.None;
@@ -907,22 +942,34 @@ public sealed class VpnSession
         }
         else
         {
+            _peerRequests.Completed(null);   // échange non géré : sans réponse, mais le numéro est consommé
             return;
         }
 
+        byte[]? reply = null;
         try
         {
-            byte[] reply = IkeLogin.BuildSkMessage(ourSpiI, saInit.ResponderSpi, keys, exchange,
+            reply = IkeLogin.BuildSkMessage(ourSpiI, saInit.ResponderSpi, keys, exchange,
                 IkeConstants.FlagInitiator | IkeConstants.FlagResponse, msgId, replyFirst, replyInner);
+            _peerRequests.Completed(reply);   // gardée pour une éventuelle retransmission de la même requête
             await channel.SendIkeAsync(reply);
         }
         catch (Exception ex)
         {
+            if (reply is null) _peerRequests.Completed(null);
             _log(Loc.T($"Réponse IKE impossible : {ex.Message}", $"IKE response failed: {ex.Message}"));
         }
 
         if (disconnectReason is not null)
             DisconnectInBackground(disconnectReason, sendDelete: false);
+    }
+
+    // Message IKE rejeté (ICV faux, format, rejeu) : compté pour la détection d'attaque, journal limité
+    private void CountBadIke(string reason)
+    {
+        int n = Interlocked.Increment(ref _badIkeMessages);
+        if (n <= 3 || n % 100 == 0)
+            _log(Loc.T($"Message IKE invalide ignoré ({n} au total) : {reason}", $"Invalid IKE message ignored ({n} in total): {reason}"));
     }
 
     // ---------------------------------------------------------------- utilitaires

@@ -59,7 +59,31 @@ public static class IkeTransport
             IkeConstants.ExchangeIkeSaInit, IkeConstants.FlagInitiator, 0, payloads);
 
         await channel.SendIkeAsync(request);
-        byte[] raw = await ReceiveResponseAsync(channel, timeoutMs, initiatorSpi, 0);
+
+        // SA_INIT n'est pas authentifié : une réponse mal formée (paquet usurpé ou abîmé) est écartée et l'on
+        // continue d'attendre. Un Notify d'erreur reste accepté (il interrompt la connexion : inévitable sans
+        // authentification). Si rien de valable n'arrive, la dernière raison de rejet est signalée.
+        Exception? rejected = null;
+        bool Acceptable(byte[] r)
+        {
+            try
+            {
+                IkeParser.ParseSaInitResponse(r);
+                return true;
+            }
+            catch (IkeNotifyException) { return true; }
+            catch (InvalidDataException ex) { rejected = ex; return false; }
+        }
+        byte[] raw;
+        try
+        {
+            raw = await ReceiveResponseAsync(channel, timeoutMs, initiatorSpi, 0, Acceptable);
+        }
+        catch (TimeoutException) when (rejected is not null)
+        {
+            System.Runtime.ExceptionServices.ExceptionDispatchInfo.Capture(rejected).Throw();
+            throw;
+        }
 
         if (raw.Length < IkeHeader.Size)
             throw new InvalidDataException(Loc.T($"Réponse trop courte : {raw.Length} octets.", $"Response too short: {raw.Length} bytes."));
@@ -70,7 +94,7 @@ public static class IkeTransport
         bool mismatch = false;
         foreach (var p in IkeParser.ParsePayloads(raw))
         {
-            if (p.Type != PayloadType.Notify) continue;
+            if (p.Type != PayloadType.Notify || p.Body.Length < 4) continue;
             ushort type = BinaryPrimitives.ReadUInt16BigEndian(p.Body.AsSpan(2));
             byte[] data = p.Body[4..];
 
@@ -99,8 +123,11 @@ public static class IkeTransport
     // Attend LA réponse IKE à notre requête : même SPI initiateur, bit « Response », même Message ID,
     // longueur cohérente. Tout le reste (keepalive, ESP, paquet usurpé ou sans rapport, requête du
     // FortiGate) est ignoré au lieu d'interrompre la connexion. Renvoie le message IKE sans marqueur.
+    // accept : contrôle supplémentaire (ICV des échanges chiffrés, format de SA_INIT). Un paquet qui a le bon
+    // en-tête mais échoue ce contrôle est écarté et l'attente continue jusqu'au délai (RFC 7296 §2.21) : un
+    // paquet usurpé ne peut pas faire échouer l'échange.
     public static async Task<byte[]> ReceiveResponseAsync(
-        IkeChannel channel, int timeoutMs, ulong initiatorSpi, uint messageId)
+        IkeChannel channel, int timeoutMs, ulong initiatorSpi, uint messageId, Func<byte[], bool>? accept = null)
     {
         using var cts = new CancellationTokenSource(timeoutMs);
         try
@@ -108,7 +135,8 @@ public static class IkeTransport
             while (true)
             {
                 var p = await channel.ReceiveAsync(cts.Token);
-                if (p.Kind == IkePacketKind.Ike && IsResponseTo(p.Data, 0, initiatorSpi, messageId))
+                if (p.Kind == IkePacketKind.Ike && IsResponseTo(p.Data, 0, initiatorSpi, messageId)
+                    && (accept is null || accept(p.Data)))
                     return p.Data;
             }
         }

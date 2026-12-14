@@ -17,13 +17,18 @@ namespace FortiVpnClient.Core.Ipc;
 //  - ACL : Système et Administrateurs (contrôle total), utilisateurs connectés en local (lecture/écriture).
 //    Accès réseau explicitement refusé (le pipe n'est jamais joignable depuis une autre machine).
 //  - FirstPipeInstance : aucun autre programme ne peut avoir créé ce nom avant le service (squat de pipe).
+//    Une instance en attente existe en permanence (la suivante est créée AVANT d'examiner le client qui vient
+//    d'arriver) : le nom ne disparaît jamais, et FirstPipeInstance est exigé dès qu'aucune instance n'est vivante.
 //  - Vérification du client : seul l'exécutable attendu est accepté (sauf mode console de développement).
+//  - Identité du client : compte (SID) et droits lus dans le jeton de son processus, pour les autorisations du moteur.
 [SupportedOSPlatform("windows")]
 public sealed class WindowsPipeListener : IIpcListener
 {
     private readonly string? _trustedClientPath;   // null = tout client accepté (mode console de développement)
     private readonly int _maxInstances;
-    private bool _first = true;
+    private NamedPipeServerStream? _pending;        // instance en attente du prochain client
+    private int _alive;                             // instances vivantes (en attente + clients connectés)
+    private bool _disposed;
 
     public WindowsPipeListener(string? trustedClientPath, int maxInstances)
     {
@@ -41,33 +46,65 @@ public sealed class WindowsPipeListener : IIpcListener
         {
             ct.ThrowIfCancellationRequested();
             NamedPipeServerStream pipe;
-            try
+            if (_pending is not null)
             {
-                pipe = CreatePipe(_first);
-                _first = false;
+                pipe = _pending;
+                _pending = null;
             }
-            catch (Exception ex)
+            else
             {
-                refused(Loc.T($"Création du canal impossible : {ex.Message}", $"Cannot create the channel: {ex.Message}"));
-                await Task.Delay(5000, ct);
-                continue;
+                try
+                {
+                    pipe = CreatePipe();
+                }
+                catch (Exception ex)
+                {
+                    refused(Loc.T($"Création du canal impossible : {ex.Message}", $"Cannot create the channel: {ex.Message}"));
+                    await Task.Delay(5000, ct);
+                    continue;
+                }
             }
 
             try
             {
                 await pipe.WaitForConnectionAsync(ct);
             }
-            catch (OperationCanceledException) { pipe.Dispose(); throw; }
-            catch (Exception) { pipe.Dispose(); continue; }
+            catch (OperationCanceledException) { Release(pipe); throw; }
+            catch (Exception) { Release(pipe); continue; }
+
+            // Instance suivante tout de suite : le nom reste tenu par le service pendant l'examen de ce client
+            try { _pending = CreatePipe(); }
+            catch (Exception) { _pending = null; }   // recréée au prochain tour (avec FirstPipeInstance si plus rien n'est vivant)
 
             if (!IsTrustedClient(pipe, out string who))
             {
                 refused(Loc.T($"Connexion refusée d'un programme non autorisé : {who}", $"Connection refused from an unauthorized program: {who}"));
-                pipe.Dispose();
+                Release(pipe);
                 continue;
             }
-            return new IpcConnection(pipe, who);
+            if (!TryGetClientAccount(pipe, out string callerId, out bool isAdmin))
+            {
+                refused(Loc.T($"Connexion refusée : compte du programme illisible ({who})", $"Connection refused: cannot read the program's account ({who})"));
+                Release(pipe);
+                continue;
+            }
+            return new IpcConnection(pipe, who, callerId, isAdmin, onDispose: () => Interlocked.Decrement(ref _alive));
         }
+    }
+
+    private void Release(NamedPipeServerStream pipe)
+    {
+        pipe.Dispose();
+        Interlocked.Decrement(ref _alive);
+    }
+
+    // Aucune instance vivante : FirstPipeInstance (échoue si un autre programme a pris le nom entre-temps)
+    private NamedPipeServerStream CreatePipe()
+    {
+        if (_disposed) throw new ObjectDisposedException(nameof(WindowsPipeListener));
+        var pipe = CreatePipe(firstInstance: Volatile.Read(ref _alive) == 0);
+        Interlocked.Increment(ref _alive);
+        return pipe;
     }
 
     private NamedPipeServerStream CreatePipe(bool firstInstance)
@@ -108,10 +145,59 @@ public sealed class WindowsPipeListener : IIpcListener
         }
     }
 
-    public void Dispose() { }
+    // Compte du client, lu dans le jeton de son processus (le pipe ne permet l'emprunt d'identité qu'après une
+    // première lecture, or le service parle en premier). Administrateur = compte Système, ou jeton élevé membre
+    // des Administrateurs (un administrateur sans élévation UAC n'a que les droits d'un utilisateur).
+    private static bool TryGetClientAccount(NamedPipeServerStream pipe, out string callerId, out bool isAdmin)
+    {
+        callerId = IpcConnection.UnknownCaller;
+        isAdmin = false;
+        try
+        {
+            if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
+                return false;
+            using var process = OpenProcess(ProcessQueryLimitedInformation, false, pid);
+            if (process.IsInvalid)
+                return false;
+            if (!OpenProcessToken(process, TokenQuery | TokenDuplicate, out var token))
+                return false;
+            using (token)
+            using (var identity = new WindowsIdentity(token.DangerousGetHandle()))
+            {
+                if (identity.User is not { } sid)
+                    return false;
+                callerId = sid.Value;
+                isAdmin = identity.IsSystem
+                          || sid.IsWellKnown(WellKnownSidType.LocalSystemSid)
+                          || new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+                return true;
+            }
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
+    public void Dispose()
+    {
+        _disposed = true;
+        var p = Interlocked.Exchange(ref _pending, null);
+        if (p is not null) Release(p);
+    }
+
+    private const uint ProcessQueryLimitedInformation = 0x1000;
+    private const uint TokenDuplicate = 0x0002;
+    private const uint TokenQuery = 0x0008;
 
     [DllImport("kernel32.dll", SetLastError = true)]
     private static extern bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    private static extern SafeProcessHandle OpenProcess(uint desiredAccess, bool inheritHandle, uint processId);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    private static extern bool OpenProcessToken(SafeProcessHandle processHandle, uint desiredAccess, out SafeAccessTokenHandle tokenHandle);
 }
 
 // Côté application : avant d'envoyer quoi que ce soit, on vérifie que le pipe appartient au compte Système

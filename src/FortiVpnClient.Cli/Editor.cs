@@ -24,9 +24,17 @@ internal static class Editor
 
     private static int Fill(VpnProfile p, bool existing)
     {
+        var before = existing ? p.CopyWithoutOwner() : null;
         p.Name = Prompt.Ask(Loc.T("Nom", "Name"), existing ? p.Name : null);
         p.Server = Prompt.Ask(Loc.T("Serveur (IP ou nom du FortiGate)", "Server (FortiGate IP or name)"), existing ? p.Server : null);
         p.Identity = Prompt.Ask(Loc.T("Identifiant", "Username"), existing ? p.Identity : null);
+        // Serveur ou identifiant changés : les secrets enregistrés ne suivent pas, ils doivent être ressaisis
+        if (before is not null && VpnProfile.SecretsTargetChanged(before, p))
+        {
+            Console.WriteLine(Loc.T("Serveur ou identifiant modifié : ressaisis la PSK et le mot de passe (sinon ils seront effacés).",
+                                    "Server or username changed: enter the PSK and password again (otherwise they will be erased)."));
+            existing = false;
+        }
 
         string transport = Prompt.Ask(Loc.T("Encapsulation udp / tcp / auto", "Encapsulation udp / tcp / auto"),
             p.Transport.ToString().ToLowerInvariant());
@@ -56,7 +64,9 @@ internal static class Editor
                                          Encoding.Unicode);   // UTF-16LE, comme sous Windows (MSCHAPv2)
         try
         {
-            ProfileStore.Save(p, psk, password);
+            if (ProfileStore.Save(p, psk, password))
+                Console.WriteLine(Loc.T("Secrets non ressaisis effacés : complète la connexion avec « sudo fortivpn edit » avant de te connecter.",
+                                        "Secrets not re-entered were erased: complete the connection with \"sudo fortivpn edit\" before connecting."));
         }
         catch (ProfileValidationException ex)
         {

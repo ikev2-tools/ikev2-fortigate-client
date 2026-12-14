@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
 using System.Security;
+using System.Security.Cryptography;
 using System.Text;
 
 namespace FortiVpnClient.Core.Security;
 
 // Conversion d'un SecureString (PasswordBox.SecurePassword) en octets, sans passer par un string managé.
-// Les tableaux renvoyés doivent être effacés (Array.Clear) après usage.
+// Les tableaux renvoyés doivent être effacés (CryptographicOperations.ZeroMemory) après usage.
 public static class SecretBytes
 {
     // UTF-16LE : format du mot de passe EAP (MSCHAPv2 travaille sur l'UTF-16)
@@ -37,7 +38,7 @@ public static class SecretBytes
         }
         finally
         {
-            Array.Clear(utf16);
+            CryptographicOperations.ZeroMemory(utf16);
         }
     }
 }

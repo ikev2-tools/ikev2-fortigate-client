@@ -36,6 +36,7 @@ public sealed class TunAdapter : ITunDevice
     // Premier emplacement libre : FortiVpnClient, FortiVpnClient 2, FortiVpnClient 3...
     public static TunAdapter OpenFreeSlot()
     {
+        WintunLoader.EnsureLoaded();   // signature WireGuard vérifiée avant tout chargement de wintun.dll
         int slot;
         lock (UsedSlots)
         {

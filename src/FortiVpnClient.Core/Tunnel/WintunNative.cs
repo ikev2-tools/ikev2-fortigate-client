@@ -3,11 +3,12 @@ using System.Runtime.InteropServices;
 
 namespace FortiVpnClient.Core.Tunnel;
 
-// Signatures de wintun.dll (API publique de WireGuard)
+// Signatures de wintun.dll (API publique de WireGuard). Résolues vers le module vérifié et chargé par
+// WintunLoader.EnsureLoaded (à appeler avant tout appel ci-dessous).
 [System.Runtime.Versioning.SupportedOSPlatform("windows")]
 internal static class WintunNative
 {
-    private const string Dll = "wintun.dll";
+    internal const string Dll = "wintun.dll";
 
     [DllImport(Dll, SetLastError = true, CharSet = CharSet.Unicode)]
     internal static extern IntPtr WintunCreateAdapter(string name, string tunnelType, ref Guid requestedGuid);

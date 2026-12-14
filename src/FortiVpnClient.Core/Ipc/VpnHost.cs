@@ -12,10 +12,19 @@ namespace FortiVpnClient.Core.Ipc;
 //  - Linux : service fortivpnd (root), socket Unix ; les connexions sont dans le coffre root du
 //    service (managesProfiles) et l'application ne voit jamais les secrets enregistrés.
 // Messages de taille bornée, profils revalidés par le moteur, mêmes garde-fous de routes.
+//
+// Autorisations par compte (identifié par le système, voir IpcConnection) :
+//  - administrateur (Système, admin élevé, root) : tout ;
+//  - utilisateur : gère (modifie, exporte, supprime, fait confiance) les connexions qu'il a créées ou importées ;
+//    il peut aussi connecter / déconnecter les connexions « partagées » (sans propriétaire : créées avant cette
+//    règle, ou en ligne de commande par root). Il ne voit ni l'état, ni le journal des connexions des autres.
+//  - Windows : les connexions sont dans le coffre de chaque utilisateur ; une session appartient au compte qui l'a lancée.
 public sealed class VpnHost
 {
     private const int MaxLogLines = 400;
-    private const int MaxClients = 4;
+    private const int MaxClients = 8;               // applications connectées en même temps
+    private const int MaxClientsPerCaller = 2;      // par compte non administrateur (un compte ne bloque pas les autres)
+    private const int AdminReservedClients = 2;     // places toujours libres pour un administrateur
     private const int MaxSessions = 8;
 
     private readonly IIpcListener _listener;
@@ -23,15 +32,28 @@ public sealed class VpnHost
     private readonly bool _managesProfiles;          // Linux : coffre du service
     private readonly ConcurrentDictionary<Guid, VpnSession> _sessions = new();   // une session par connexion (profil)
     private readonly ConcurrentDictionary<int, Client> _clients = new();
-    private readonly Queue<string> _recentLogs = new();
+    // Propriétaire connu de chaque connexion (null = partagée). Absente = inconnue : visible des administrateurs seulement.
+    //  - Linux : propriétaire du profil (coffre du service) ; Windows : compte qui a lancé la session.
+    private readonly ConcurrentDictionary<Guid, string?> _owners = new();
+    private readonly ConcurrentDictionary<Guid, string> _startedBy = new();   // compte qui a lancé la session
+    private readonly Queue<LogLine> _recentLogs = new();
     private readonly object _logLock = new();
+    private readonly object _acceptLock = new();
     private readonly SemaphoreSlim _commandLock = new(1, 1);
     private readonly CancellationTokenSource _cts = new();
     private int _nextClientId;
     private volatile bool _testRunning;
     private Task? _acceptTask, _tickTask;
 
-    private sealed record Client(int Id, IpcConnection Connection, SemaphoreSlim WriteLock);
+    private sealed record Client(int Id, IpcConnection Connection, SemaphoreSlim WriteLock)
+    {
+        public string CallerId => Connection.CallerId;
+        public bool IsAdmin => Connection.IsAdmin;
+    }
+
+    // Ligne du journal et son public : About = connexion concernée, Caller = compte seul destinataire (null = tous)
+    private sealed record LogLine(string Text, Guid? About, string? Caller);
+    private const string AdminsOnly = "#admin";   // Caller d'une ligne réservée aux administrateurs (aucun compte n'a cet identifiant)
 
     // Avant chaque connexion : refus éventuel (Linux : connexion déjà lancée par la commande fortivpn)
     public Func<Guid, string?>? ConnectGuard { get; set; }
@@ -39,10 +61,10 @@ public sealed class VpnHost
     // À chaque changement d'état d'une session (Linux : fichiers d'état partagés avec la commande)
     public event Action<Guid, VpnSession>? SessionChanged;
 
-    // Windows (service ou appli portable)
+    // Windows (service ou appli portable). Instances du pipe : clients + une en attente + une en cours de refus.
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]
     public VpnHost(string? trustedClientPath, Action<string>? echo = null)
-        : this(new WindowsPipeListener(trustedClientPath, MaxClients), echo, managesProfiles: false) { }
+        : this(new WindowsPipeListener(trustedClientPath, MaxClients + 2), echo, managesProfiles: false) { }
 
     public VpnHost(IIpcListener listener, Action<string>? echo, bool managesProfiles)
     {
@@ -68,28 +90,89 @@ public sealed class VpnHost
         catch (Exception) { }
     }
 
+    // ---------------------------------------------------------------- autorisations (fonctions pures, testées)
+
+    // Gérer une connexion (modifier, exporter, supprimer, faire confiance au serveur) :
+    // administrateur, ou propriétaire. Une connexion sans propriétaire (ancienne) : administrateurs seulement.
+    public static bool CanManage(bool isAdmin, string callerId, string? owner) =>
+        isAdmin || (owner is not null && callerId != IpcConnection.UnknownCaller && string.Equals(owner, callerId, StringComparison.Ordinal));
+
+    // Utiliser une connexion (connecter, déconnecter, voir son état et son journal) :
+    // comme CanManage, plus les connexions sans propriétaire (partagées entre les utilisateurs de l'ordinateur).
+    public static bool CanUse(bool isAdmin, string callerId, string? owner) =>
+        owner is null || CanManage(isAdmin, callerId, owner);
+
+    // Session ou ligne de journal visible par ce client (propriétaire inconnu : administrateurs seulement)
+    private bool CanSee(Client c, Guid id) =>
+        c.IsAdmin || (_owners.TryGetValue(id, out var owner) && CanUse(false, c.CallerId, owner));
+
+    private bool CanSee(Client c, LogLine l) =>
+        c.IsAdmin || ((l.Caller is null || l.Caller == c.CallerId) && (l.About is not { } id || CanSee(c, id)));
+
+    // Refus : la connexion appartient à un autre compte (ou est partagée et réservée aux administrateurs).
+    // Linux : indique la commande à lancer en root (sudo fortivpn <commande> <nom>).
+    private string Denied(VpnProfile? profile, string? owner, string sudoCommand)
+    {
+        string fr = owner is null
+            ? "Cette connexion est partagée entre les utilisateurs de l'ordinateur : seul un administrateur peut la modifier, l'exporter ou la supprimer."
+            : "Cette connexion appartient à un autre utilisateur de l'ordinateur.";
+        string en = owner is null
+            ? "This connection is shared between the users of this computer: only an administrator can edit, export or delete it."
+            : "This connection belongs to another user of this computer.";
+        if (_managesProfiles && OperatingSystem.IsLinux())
+        {
+            // Nom montré seulement pour une connexion partagée (celle d'un autre compte reste cachée)
+            string name = (owner is null ? profile?.Name : null) ?? Loc.T("<nom>", "<name>");
+            fr += $" Administrateur : sudo fortivpn {sudoCommand} \"{name}\"";
+            en += $" Administrator: sudo fortivpn {sudoCommand} \"{name}\"";
+        }
+        return Loc.T(fr, en);
+    }
+
+    // Linux : propriétaire du profil, mémorisé pour filtrer l'état et le journal
+    private VpnProfile Remember(VpnProfile p)
+    {
+        _owners[p.Id] = p.Owner;
+        return p;
+    }
+
+    private VpnProfile? LoadProfile(Guid id)
+    {
+        var p = ProfileStore.LoadAll().FirstOrDefault(x => x.Id == id);
+        return p is null ? null : Remember(p);
+    }
+
     // ---------------------------------------------------------------- journal et état
 
-    private void Log(string message)
+    private void Log(string message, Guid? about = null, string? caller = null)
     {
-        string line = $"{DateTime.Now:HH:mm:ss}  {message}";
+        var line = new LogLine($"{DateTime.Now:HH:mm:ss}  {message}", about, caller);
         lock (_logLock)
         {
             _recentLogs.Enqueue(line);
             while (_recentLogs.Count > MaxLogLines) _recentLogs.Dequeue();
         }
-        _echo?.Invoke(line);
-        _ = BroadcastAsync(new IpcEvent { Kind = IpcEventKind.Log, Log = line });
+        _echo?.Invoke(line.Text);
+        _ = BroadcastLogAsync(line);
+    }
+
+    private async Task BroadcastLogAsync(LogLine line)
+    {
+        var e = new IpcEvent { Kind = IpcEventKind.Log, Log = line.Text };
+        foreach (var c in _clients.Values)
+            if (CanSee(c, line))
+                await SendAsync(c, e);
     }
 
     private bool AnyActive => _sessions.Values.Any(s => s.State != VpnState.Disconnected);
 
-    // Connexions actives, et celles terminées sur un problème encore à montrer
-    private IpcStatus Snapshot() => new()
+    // Connexions actives, et celles terminées sur un problème encore à montrer (celles que ce client peut voir)
+    private IpcStatus Snapshot(Client c) => new()
     {
         TestRunning = _testRunning,
         Sessions = _sessions
             .Where(kv => kv.Value.State != VpnState.Disconnected || kv.Value.LastProblem is not null)
+            .Where(kv => CanSee(c, kv.Key))
             .Select(kv =>
             {
                 var s = kv.Value;
@@ -116,12 +199,13 @@ public sealed class VpnHost
             .ToList()
     };
 
-    // Session d'une connexion (créée au premier usage). Ses lignes de journal portent le nom de la connexion.
+    // Session d'une connexion (créée au premier usage). Ses lignes de journal portent le nom de la connexion
+    // et ne sont envoyées qu'aux comptes autorisés à la voir.
     private VpnSession SessionFor(Guid profileId) => _sessions.GetOrAdd(profileId, key =>
     {
         VpnSession? session = null;
         session = new VpnSession(message =>
-            Log(session?.ProfileName is { } name ? $"[{name}] {message}" : message));
+            Log(session?.ProfileName is { } name ? $"[{name}] {message}" : message, about: key));
         session.StateChanged += () =>
         {
             SessionChanged?.Invoke(key, session);
@@ -130,14 +214,14 @@ public sealed class VpnHost
         return session;
     });
 
-    private Task BroadcastStatusAsync() =>
-        BroadcastAsync(new IpcEvent { Kind = IpcEventKind.Status, Status = Snapshot() });
-
-    private async Task BroadcastAsync(IpcEvent e)
+    private async Task BroadcastStatusAsync()
     {
         foreach (var c in _clients.Values)
-            await SendAsync(c, e);
+            await SendStatusAsync(c);
     }
+
+    private Task SendStatusAsync(Client c) =>
+        SendAsync(c, new IpcEvent { Kind = IpcEventKind.Status, Status = Snapshot(c) });
 
     private async Task SendAsync(Client c, IpcEvent e)
     {
@@ -167,7 +251,7 @@ public sealed class VpnHost
             IpcConnection connection;
             try
             {
-                connection = await _listener.AcceptAsync(Log, ct);
+                connection = await _listener.AcceptAsync(m => Log(m, caller: AdminsOnly), ct);   // refus : pour les administrateurs
             }
             catch (OperationCanceledException) { break; }
             catch (ObjectDisposedException) { break; }
@@ -178,28 +262,43 @@ public sealed class VpnHost
                 continue;
             }
 
-            if (_clients.Count >= MaxClients)
+            Client client;
+            lock (_acceptLock)
             {
-                connection.Dispose();
-                continue;
+                if (!MayAccept(connection.IsAdmin, connection.CallerId, _clients.Values.Select(x => (x.IsAdmin, x.CallerId))))
+                {
+                    connection.Dispose();
+                    continue;
+                }
+                client = new Client(Interlocked.Increment(ref _nextClientId), connection, new SemaphoreSlim(1, 1));
+                _clients[client.Id] = client;
             }
-
-            var client = new Client(Interlocked.Increment(ref _nextClientId), connection, new SemaphoreSlim(1, 1));
-            _clients[client.Id] = client;
             _ = Task.Run(() => ClientLoopAsync(client, ct));
         }
+    }
+
+    // Place pour une application de plus ? Un compte non administrateur : 2 au plus, et jamais les dernières
+    // places (réservées aux administrateurs) ; un compte ne peut donc pas bloquer les autres.
+    internal static bool MayAccept(bool isAdmin, string callerId, IEnumerable<(bool IsAdmin, string CallerId)> connected)
+    {
+        var all = connected.ToList();
+        if (all.Count >= MaxClients) return false;
+        if (isAdmin) return true;
+        if (all.Count >= MaxClients - AdminReservedClients) return false;
+        return all.Count(x => !x.IsAdmin && x.CallerId == callerId) < MaxClientsPerCaller;
     }
 
     private async Task ClientLoopAsync(Client c, CancellationToken ct)
     {
         try
         {
-            // À l'ouverture : l'état actuel, le journal récent, et les connexions (Linux)
-            string[] logs;
+            // À l'ouverture : l'état actuel, le journal récent, et les connexions (Linux) — ce que ce compte peut voir
+            LogLine[] logs;
             lock (_logLock) logs = _recentLogs.ToArray();
-            await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Status, Status = Snapshot() });
+            await SendStatusAsync(c);
             foreach (var line in logs)
-                await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Log, Log = line });
+                if (CanSee(c, line))
+                    await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Log, Log = line.Text });
             if (_managesProfiles)
                 await SendProfilesAsync(c);
 
@@ -234,30 +333,32 @@ public sealed class VpnHost
         {
             case IpcCommand.Status:
                 r.Wipe();
-                await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Status, Status = Snapshot() });
+                await SendStatusAsync(c);
                 break;
 
             case IpcCommand.Connect:
-                Connect(r);
+                Connect(c, r);
                 break;
 
             case IpcCommand.Disconnect when r.ProfileId is { } id:
                 r.Wipe();
-                if (_sessions.TryGetValue(id, out var target))
-                    _ = Stop(target, Loc.T("demandée par l'utilisateur", "requested by the user"));
+                Disconnect(c, id);
                 break;
 
             case IpcCommand.DisconnectAll:
                 r.Wipe();
-                foreach (var s in _sessions.Values)
-                    _ = Stop(s, Loc.T("demandée par l'utilisateur", "requested by the user"));
+                // Administrateur : toutes les connexions ; sinon celles que ce compte a lancées
+                foreach (var (sid, s) in _sessions)
+                    if (c.IsAdmin || (_startedBy.TryGetValue(sid, out var by) && by == c.CallerId))
+                        _ = Stop(s, Loc.T("demandée par l'utilisateur", "requested by the user"));
                 break;
 
             case IpcCommand.TestIke:
             {
-                var profile = ResolveProfile(r, out byte[]? psk, out byte[]? pwd);
+                var profile = ResolveProfile(c, r, out byte[]? psk, out byte[]? pwd);
                 if (profile is null) break;
-                if (!await RunTestAsync(r, () => IkeTunnelTest.RunAsync(profile, Log, psk, pwd)))
+                string caller = c.CallerId;
+                if (!await RunTestAsync(r, () => IkeTunnelTest.RunAsync(profile, m => Log(m, caller: caller), psk, pwd), caller))
                 {
                     if (psk is not null) Array.Clear(psk);   // test refusé : secrets effacés tout de suite
                     if (pwd is not null) Array.Clear(pwd);
@@ -267,7 +368,7 @@ public sealed class VpnHost
 
             case IpcCommand.TestTun:
                 r.Wipe();
-                await RunTestAsync(r, () => TunTest.RunAsync(Log));
+                await RunTestAsync(r, () => TunTest.RunAsync(m => Log(m)));
                 break;
 
             case IpcCommand.ListProfiles when _managesProfiles:
@@ -298,21 +399,22 @@ public sealed class VpnHost
 
             case IpcCommand.TrustServer when r.ProfileId is { } trustId:
                 r.Wipe();
-                TrustServer(trustId);
+                TrustServer(c, trustId);
                 break;
 
             default:
                 r.Wipe();
-                Log(Loc.T($"Commande invalide ignorée : {r.Command}", $"Invalid command ignored: {r.Command}"));
+                Log(Loc.T($"Commande invalide ignorée : {r.Command}", $"Invalid command ignored: {r.Command}"), caller: c.CallerId);
                 break;
         }
     }
 
     // Profil et secrets à utiliser :
     //  - Windows : envoyés par l'application (coffre de l'utilisateur) ;
-    //  - Linux : lus dans le coffre du service, d'après l'identifiant (l'application n'a pas les secrets).
+    //  - Linux : lus dans le coffre du service, d'après l'identifiant (l'application n'a pas les secrets),
+    //    si ce compte a le droit d'utiliser la connexion.
     // Les secrets renvoyés appartiennent à l'appelant (effacés par la session ou le test).
-    private VpnProfile? ResolveProfile(IpcRequest r, out byte[]? psk, out byte[]? password)
+    private VpnProfile? ResolveProfile(Client c, IpcRequest r, out byte[]? psk, out byte[]? password)
     {
         psk = null;
         password = null;
@@ -321,15 +423,22 @@ public sealed class VpnHost
             psk = r.Psk;
             password = r.PasswordUtf16;
             if (r.Profile is null) r.Wipe();
+            else r.Profile.Owner = null;   // jamais fourni par l'application
             return r.Profile;
         }
 
         r.Wipe();   // jamais de secrets fournis par l'application dans ce mode
         Guid? id = r.ProfileId ?? r.Profile?.Id;
-        var profile = id is { } x ? ProfileStore.LoadAll().FirstOrDefault(p => p.Id == x) : null;
+        var profile = id is { } x ? LoadProfile(x) : null;
         if (profile is null)
         {
-            Log(Loc.T("Connexion inconnue du service : ignorée", "Connection unknown to the service: ignored"));
+            Log(Loc.T("Connexion inconnue du service : ignorée", "Connection unknown to the service: ignored"), caller: c.CallerId);
+            return null;
+        }
+        if (!CanUse(c.IsAdmin, c.CallerId, profile.Owner))
+        {
+            Log(Loc.T($"Connexion refusée : {Denied(null, profile.Owner, "connect")}", $"Connection refused: {Denied(null, profile.Owner, "connect")}"),
+                caller: c.CallerId);
             return null;
         }
         try
@@ -340,16 +449,31 @@ public sealed class VpnHost
         catch (Exception ex)
         {
             if (psk is not null) Array.Clear(psk);
-            Log(Loc.T($"Secrets de « {profile.Name} » illisibles : {ex.Message}", $"Secrets of \"{profile.Name}\" unreadable: {ex.Message}"));
+            Log(Loc.T($"Secrets de « {profile.Name} » illisibles : {ex.Message}", $"Secrets of \"{profile.Name}\" unreadable: {ex.Message}"), about: profile.Id);
             return null;
         }
         return profile;
     }
 
-    private void Connect(IpcRequest r)
+    private void Connect(Client c, IpcRequest r)
     {
-        var profile = ResolveProfile(r, out byte[]? psk, out byte[]? pwd);
+        var profile = ResolveProfile(c, r, out byte[]? psk, out byte[]? pwd);
         if (profile is null) return;
+
+        // Windows : une session appartient au compte qui l'a lancée (un autre compte ne peut pas la reprendre)
+        if (!_managesProfiles)
+        {
+            if (_owners.TryGetValue(profile.Id, out var previous) && !CanUse(c.IsAdmin, c.CallerId, previous))
+            {
+                if (psk is not null) Array.Clear(psk);
+                if (pwd is not null) Array.Clear(pwd);
+                Log(Loc.T($"Connexion refusée : {Denied(null, previous, "connect")}", $"Connection refused: {Denied(null, previous, "connect")}"),
+                    caller: c.CallerId);
+                return;
+            }
+            if (!_sessions.TryGetValue(profile.Id, out var current) || current.State == VpnState.Disconnected)
+                _owners[profile.Id] = c.CallerId;
+        }
 
         var session = SessionFor(profile.Id);
         string? refusal =
@@ -362,11 +486,24 @@ public sealed class VpnHost
         {
             if (psk is not null) Array.Clear(psk);
             if (pwd is not null) Array.Clear(pwd);
-            Log(Loc.T($"Connexion « {profile.Name} » ignorée : {refusal}", $"Connection \"{profile.Name}\" ignored: {refusal}"));
+            Log(Loc.T($"Connexion « {profile.Name} » ignorée : {refusal}", $"Connection \"{profile.Name}\" ignored: {refusal}"), caller: c.CallerId);
             return;
         }
+        _startedBy[profile.Id] = c.CallerId;
         // Les secrets passent à la session, qui les efface à la fin de la connexion
         _ = session.ConnectAsync(profile, psk, pwd);
+    }
+
+    private void Disconnect(Client c, Guid id)
+    {
+        if (!_sessions.TryGetValue(id, out var target)) return;
+        if (!c.IsAdmin && !(_owners.TryGetValue(id, out var owner) && CanUse(false, c.CallerId, owner)))
+        {
+            Log(Loc.T("Déconnexion refusée : cette connexion appartient à un autre utilisateur de l'ordinateur.",
+                      "Disconnection refused: this connection belongs to another user of this computer."), caller: c.CallerId);
+            return;
+        }
+        _ = Stop(target, Loc.T("demandée par l'utilisateur", "requested by the user"));
     }
 
     // Connectée : déconnexion propre ; en cours de connexion : annulation
@@ -388,6 +525,9 @@ public sealed class VpnHost
             Log(Loc.T($"Coffre illisible : {ex.Message}", $"Vault unreadable: {ex.Message}"));
             profiles = new();
         }
+        foreach (var p in profiles) Remember(p);
+        // Ce compte ne voit que ses connexions et les connexions partagées (administrateur : toutes)
+        profiles = profiles.Where(p => CanUse(c.IsAdmin, c.CallerId, p.Owner)).ToList();
         // Pour chaque connexion : la PSK et le mot de passe sont-ils déjà saisis ? (coffre root, l'appli ne les voit pas)
         var missingPsk = profiles.Where(p => !ProfileStore.HasPsk(p.Id)).Select(p => p.Id).ToList();
         var missingPassword = profiles.Where(p => !ProfileStore.HasPassword(p.Id)).Select(p => p.Id).ToList();
@@ -410,42 +550,57 @@ public sealed class VpnHost
         List<string>? errors = null;
         try
         {
-            if (_sessions.TryGetValue(profile.Id, out var s) && s.State != VpnState.Disconnected)
+            var existing = LoadProfile(profile.Id);
+            if (existing is not null && !CanManage(c.IsAdmin, c.CallerId, existing.Owner))
+                errors = new() { Denied(existing, existing.Owner, "edit") };
+            else if (_sessions.TryGetValue(profile.Id, out var s) && s.State != VpnState.Disconnected)
                 errors = new() { Loc.T("Déconnecte cette connexion avant de la modifier.", "Disconnect this connection before editing it.") };
             else
+            {
+                // Propriétaire : jamais celui envoyé par l'application. Existante : inchangé ; nouvelle : ce compte.
+                profile.Owner = existing is not null ? existing.Owner : c.CallerId;
+                // Serveur ou identifiant changé sans nouveaux secrets : ProfileStore efface la PSK / le mot de passe
                 ProfileStore.Save(profile, r.Psk, r.PasswordUtf16);
+                Remember(profile);
+            }
         }
         catch (ProfileValidationException ex) { errors = ex.Errors.ToList(); }
         catch (Exception ex) { errors = new() { ex.Message }; }
         finally { r.Wipe(); }
 
         if (errors is null)
-            Log(Loc.T($"Connexion « {profile.Name} » enregistrée", $"Connection \"{profile.Name}\" saved"));
+            Log(Loc.T($"Connexion « {profile.Name} » enregistrée", $"Connection \"{profile.Name}\" saved"), about: profile.Id);
         await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Result, RequestId = r.RequestId, Ok = errors is null, Errors = errors });
         if (errors is null) await BroadcastProfilesAsync();
     }
 
-    // Import : enregistre un profil sans secrets (PSK et mot de passe saisis ensuite dans l'application)
+    // Import : enregistre un profil sans secrets (PSK et mot de passe saisis ensuite dans l'application).
+    // Toujours un nouvel identifiant (jamais d'écrasement d'une connexion existante), appartenant à ce compte.
     private async Task ImportProfileAsync(Client c, IpcRequest r)
     {
         var profile = r.Profile!;
         r.Wipe();
+        profile.Id = Guid.NewGuid();
+        profile.Owner = c.CallerId;
         List<string>? errors = null;
         try
         {
             var problems = ProfileStore.SaveMetadataOnly(profile);
             if (problems.Count > 0) errors = problems;
+            else Remember(profile);
         }
         catch (Exception ex) { errors = new() { ex.Message }; }
 
         if (errors is null)
-            Log(Loc.T($"Connexion « {profile.Name} » importée (PSK et mot de passe à saisir)", $"Connection \"{profile.Name}\" imported (PSK and password to enter)"));
+            Log(Loc.T($"Connexion « {profile.Name} » importée (PSK et mot de passe à saisir)", $"Connection \"{profile.Name}\" imported (PSK and password to enter)"),
+                about: profile.Id);
         await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Result, RequestId = r.RequestId, Ok = errors is null, Errors = errors });
         if (errors is null) await BroadcastProfilesAsync();
     }
 
     // Export (Linux) : le service lit la connexion et ses secrets dans son coffre root, construit le fichier
     // .fvpn chiffré avec le mot de passe fourni, et renvoie les octets à l'application (qui les écrit sur le disque).
+    // Réservé au propriétaire de la connexion et aux administrateurs (le fichier contient les secrets).
     private async Task ExportProfileAsync(Client c, IpcRequest r)
     {
         Guid? id = r.ProfileId ?? r.Profile?.Id;
@@ -455,9 +610,11 @@ public sealed class VpnHost
         byte[]? psk = null, pwd = null;
         try
         {
-            var profile = id is { } x ? ProfileStore.LoadAll().FirstOrDefault(p => p.Id == x) : null;
+            var profile = id is { } x ? LoadProfile(x) : null;
             if (profile is null)
                 errors = new() { Loc.T("Connexion inconnue du service.", "Connection unknown to the service.") };
+            else if (!CanManage(c.IsAdmin, c.CallerId, profile.Owner))
+                errors = new() { Denied(profile, profile.Owner, "export") };
             else if (!ProfileStore.HasPsk(profile.Id) || !ProfileStore.HasPassword(profile.Id))
                 errors = new() { Loc.T("Cette connexion n'a pas encore sa PSK et son mot de passe.", "This connection does not have its PSK and password yet.") };
             else
@@ -466,7 +623,7 @@ public sealed class VpnHost
                 pwd = ProfileStore.LoadPassword(profile.Id);
                 var item = new ExchangeItem { Profile = profile, Psk = psk, PasswordUtf16 = pwd };
                 blob = ProfileExchange.Export(new[] { item }, passphrase);
-                Log(Loc.T($"Connexion « {profile.Name} » exportée (fichier chiffré)", $"Connection \"{profile.Name}\" exported (encrypted file)"));
+                Log(Loc.T($"Connexion « {profile.Name} » exportée (fichier chiffré)", $"Connection \"{profile.Name}\" exported (encrypted file)"), about: profile.Id);
             }
         }
         catch (Exception ex) { errors = new() { ex.Message }; }
@@ -480,7 +637,7 @@ public sealed class VpnHost
     }
 
     // Import (Linux) d'un fichier .fvpn : le service le déchiffre avec le mot de passe fourni et enregistre
-    // chaque connexion AVEC ses secrets dans son coffre root. Une seule réponse (nombre importé ou erreurs).
+    // chaque connexion AVEC ses secrets dans son coffre root, au nom de ce compte. Une seule réponse.
     private async Task ImportBundleAsync(Client c, IpcRequest r)
     {
         byte[] data = r.BundleData!;
@@ -494,14 +651,15 @@ public sealed class VpnHost
             {
                 foreach (var it in items)
                 {
+                    it.Profile.Owner = c.CallerId;
                     var e = ProfileStore.SaveWithSecrets(it.Profile, it.Psk, it.PasswordUtf16);
-                    if (e.Count == 0) imported++;
+                    if (e.Count == 0) { imported++; Remember(it.Profile); }
                     else (errors ??= new()).AddRange(e.Select(x => Loc.T($"{it.Profile.Name} : {x}", $"{it.Profile.Name}: {x}")));
                 }
             }
             finally { foreach (var it in items) it.Wipe(); }
             if (imported > 0)
-                Log(Loc.T($"{imported} connexion(s) importée(s) avec leurs secrets", $"{imported} connection(s) imported with their secrets"));
+                Log(Loc.T($"{imported} connexion(s) importée(s) avec leurs secrets", $"{imported} connection(s) imported with their secrets"), caller: c.CallerId);
         }
         catch (Exception ex) { errors = new() { ex.Message }; }
         finally { r.Wipe(); }
@@ -510,25 +668,48 @@ public sealed class VpnHost
         if (imported > 0) await BroadcastProfilesAsync();
     }
 
-    // L'utilisateur confirme que le FortiGate a légitimement changé (nouvelle adresse, remplacement)
-    private void TrustServer(Guid id)
+    // L'utilisateur confirme que le FortiGate a légitimement changé (nouvelle adresse, remplacement).
+    // Réservé au propriétaire de la connexion (Windows : compte qui a lancé la session) et aux administrateurs.
+    private void TrustServer(Client c, Guid id)
     {
+        string? owner;
+        VpnProfile? profile = null;
+        bool known;
+        if (_managesProfiles)
+        {
+            profile = LoadProfile(id);
+            known = profile is not null;
+            owner = profile?.Owner;
+        }
+        else known = _owners.TryGetValue(id, out owner);
+
+        if (!c.IsAdmin && (!known || !CanManage(false, c.CallerId, owner)))
+        {
+            string why = known ? Denied(profile, owner, "trust") : Loc.T("connexion inconnue du service.", "connection unknown to the service.");
+            Log(Loc.T($"⚠ Empreinte du FortiGate non oubliée : {why}", $"⚠ FortiGate fingerprint not forgotten: {why}"), caller: c.CallerId);
+            return;
+        }
         try
         {
             SessionFor(id).TrustNewServer(id);
             Log(Loc.T("🔒 Empreinte du FortiGate oubliée : la prochaine connexion réussie enregistrera le nouveau serveur",
-                      "🔒 FortiGate fingerprint forgotten: the next successful connection will save the new server"));
+                      "🔒 FortiGate fingerprint forgotten: the next successful connection will save the new server"), about: id);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Log(Loc.T($"⚠ Empreinte du FortiGate impossible à oublier : {ex.Message}", $"⚠ Cannot forget the FortiGate fingerprint: {ex.Message}"));
+            Log(Loc.T($"⚠ Empreinte du FortiGate impossible à oublier : {ex.Message}", $"⚠ Cannot forget the FortiGate fingerprint: {ex.Message}"), about: id);
         }
     }
 
     private async Task DeleteProfileAsync(Client c, Guid? requestId, Guid id)
     {
         List<string>? errors = null;
-        if (_sessions.TryGetValue(id, out var s) && s.State != VpnState.Disconnected)
+        var existing = LoadProfile(id);
+        if (existing is not null && !CanManage(c.IsAdmin, c.CallerId, existing.Owner))
+            errors = new() { Denied(existing, existing.Owner, "remove") };
+        else if (existing is null && !c.IsAdmin)
+            errors = new() { Loc.T("Connexion inconnue du service.", "Connection unknown to the service.") };
+        else if (_sessions.TryGetValue(id, out var s) && s.State != VpnState.Disconnected)
             errors = new() { Loc.T("Déconnecte cette connexion avant de la supprimer.", "Disconnect this connection before deleting it.") };
         else
         {
@@ -536,6 +717,7 @@ public sealed class VpnHost
             {
                 ProfileStore.Delete(id);
                 _sessions.TryRemove(id, out _);
+                _startedBy.TryRemove(id, out _);
                 try { Security.ServerPinStore.Machine.Forget(id); } catch (Exception) { }   // empreinte orpheline
             }
             catch (Exception ex) { errors = new() { ex.Message }; }
@@ -550,12 +732,13 @@ public sealed class VpnHost
 
     // ---------------------------------------------------------------- tests
 
-    private async Task<bool> RunTestAsync(IpcRequest r, Func<Task> test)
+    // caller : compte seul destinataire du journal du test (test IKE : profil et serveur de ce compte)
+    private async Task<bool> RunTestAsync(IpcRequest r, Func<Task> test, string? caller = null)
     {
         if (AnyActive || !await _commandLock.WaitAsync(0))
         {
             r.Wipe();
-            Log(Loc.T("Test ignoré : une connexion ou un autre test est en cours", "Test ignored: a connection or another test is running"));
+            Log(Loc.T("Test ignoré : une connexion ou un autre test est en cours", "Test ignored: a connection or another test is running"), caller: caller);
             return false;
         }
         _testRunning = true;
@@ -563,7 +746,7 @@ public sealed class VpnHost
         _ = Task.Run(async () =>
         {
             try { await test(); }
-            catch (Exception ex) { Log(Loc.T($"Erreur du test : {ex.Message}", $"Test error: {ex.Message}")); }
+            catch (Exception ex) { Log(Loc.T($"Erreur du test : {ex.Message}", $"Test error: {ex.Message}"), caller: caller); }
             finally
             {
                 r.Wipe();

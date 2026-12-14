@@ -72,23 +72,43 @@ public static class ProfileExchange
         public byte[] PasswordUtf16 { get; set; } = Array.Empty<byte>();  // base64
     }
 
+    // Mot de passe de protection d'un export : 12 caractères au moins, et pas un seul caractère répété
+    // (le fichier contient les secrets et peut être attaqué hors ligne). Vérifié ici, donc aussi par le
+    // service Linux qui construit le fichier. L'import accepte tous les anciens fichiers, quel que soit leur mot de passe.
+    public const int MinPassphraseLength = 12;
+
+    // null si le mot de passe convient pour un export, sinon la raison (texte pour l'utilisateur)
+    public static string? PassphraseProblem(string? passphrase)
+    {
+        if (string.IsNullOrEmpty(passphrase))
+            return Loc.T("Le mot de passe de protection est obligatoire.", "The protection password is required.");
+        if (passphrase.Length < MinPassphraseLength)
+            return Loc.T($"Choisis un mot de passe d'au moins {MinPassphraseLength} caractères.", $"Choose a password of at least {MinPassphraseLength} characters.");
+        if (passphrase.All(ch => ch == passphrase[0]))
+            return Loc.T("Ce mot de passe est trop simple : un seul caractère répété.", "This password is too simple: a single repeated character.");
+        return null;
+    }
+
     // Chiffre les connexions dans un fichier .fvpn protégé par « passphrase ». Les secrets fournis ne
-    // sont PAS effacés ici (l'appelant les possède). Lève ArgumentException si le mot de passe est vide.
+    // sont PAS effacés ici (l'appelant les possède). Lève ArgumentException si le mot de passe ne convient pas.
     public static byte[] Export(IReadOnlyList<ExchangeItem> items, string passphrase)
     {
         if (items is null || items.Count == 0)
             throw new ArgumentException(Loc.T("Aucune connexion à exporter.", "No connection to export."));
-        if (string.IsNullOrEmpty(passphrase))
-            throw new ArgumentException(Loc.T("Le mot de passe de protection est obligatoire.", "The protection password is required."));
+        if (PassphraseProblem(passphrase) is { } problem)
+            throw new ArgumentException(problem);
 
         var bundle = new Bundle();
-        foreach (var it in items)
-            bundle.Connections.Add(new BundleItem { Profile = it.Profile, Psk = it.Psk, PasswordUtf16 = it.PasswordUtf16 });
+        foreach (var it in items)   // propriétaire : propre à cet ordinateur, jamais exporté
+            bundle.Connections.Add(new BundleItem { Profile = it.Profile.CopyWithoutOwner(), Psk = it.Psk, PasswordUtf16 = it.PasswordUtf16 });
 
         byte[] plaintext = JsonSerializer.SerializeToUtf8Bytes(bundle, Json);
         byte[] salt = RandomNumberGenerator.GetBytes(SaltSize);
         byte[] nonce = RandomNumberGenerator.GetBytes(NonceSize);
-        byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase), salt, Iterations, HashAlgorithmName.SHA256, KeySize);
+        byte[] passBytes = Encoding.UTF8.GetBytes(passphrase);
+        byte[] key;
+        try { key = Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, Iterations, HashAlgorithmName.SHA256, KeySize); }
+        finally { CryptographicOperations.ZeroMemory(passBytes); }
 
         try
         {
@@ -136,15 +156,20 @@ public static class ProfileExchange
 
         byte[] salt = file.AsSpan(o, SaltSize).ToArray(); o += SaltSize;
         int iterations = BinaryPrimitives.ReadInt32BigEndian(file.AsSpan(o)); o += 4;
-        if (iterations is < 10_000 or > 10_000_000)
-            throw new FormatException(Loc.T("Fichier .fvpn abîmé (paramètre invalide).", "Corrupted .fvpn file (invalid parameter)."));
+        // La version 1 écrit toujours ce nombre d'itérations : toute autre valeur vient d'un fichier modifié
+        // (par ex. abaissée pour accélérer une attaque, ou énorme pour bloquer le service). Message générique.
+        if (iterations != Iterations)
+            throw new InvalidOperationException(WrongPassphraseOrCorrupted());
         byte[] nonce = file.AsSpan(o, NonceSize).ToArray(); o += NonceSize;
 
         int cipherLen = file.Length - HeaderSize - TagSize;
         if (cipherLen <= 0)
             throw new FormatException(Loc.T("Fichier .fvpn vide.", "Empty .fvpn file."));
 
-        byte[] key = Rfc2898DeriveBytes.Pbkdf2(Encoding.UTF8.GetBytes(passphrase ?? ""), salt, iterations, HashAlgorithmName.SHA256, KeySize);
+        byte[] passBytes = Encoding.UTF8.GetBytes(passphrase ?? "");
+        byte[] key;
+        try { key = Rfc2898DeriveBytes.Pbkdf2(passBytes, salt, iterations, HashAlgorithmName.SHA256, KeySize); }
+        finally { CryptographicOperations.ZeroMemory(passBytes); }
         byte[] plaintext = new byte[cipherLen];
         try
         {
@@ -156,9 +181,7 @@ public static class ProfileExchange
             try { gcm.Decrypt(nonce, cipher, tag, plaintext, header); }
             catch (AuthenticationTagMismatchException)
             {
-                throw new InvalidOperationException(Loc.T(
-                    "Mot de passe incorrect, ou fichier .fvpn abîmé.",
-                    "Wrong password, or corrupted .fvpn file."));
+                throw new InvalidOperationException(WrongPassphraseOrCorrupted());
             }
 
             Bundle? bundle;
@@ -174,6 +197,7 @@ public static class ProfileExchange
             foreach (var b in bundle.Connections)
             {
                 b.Profile.Id = Guid.NewGuid();   // nouvel identifiant : ne jamais écraser une connexion existante
+                b.Profile.Owner = null;          // propriétaire fixé par celui qui importe, jamais par le fichier
                 items.Add(new ExchangeItem { Profile = b.Profile, Psk = b.Psk, PasswordUtf16 = b.PasswordUtf16 });
             }
             return items;
@@ -184,4 +208,8 @@ public static class ProfileExchange
             Array.Clear(key);
         }
     }
+
+    private static string WrongPassphraseOrCorrupted() => Loc.T(
+        "Mot de passe incorrect, ou fichier .fvpn abîmé.",
+        "Wrong password, or corrupted .fvpn file.");
 }

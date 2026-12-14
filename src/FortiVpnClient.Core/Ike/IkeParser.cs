@@ -77,6 +77,8 @@ public static List<IkePayload> ParsePayloads(byte[] message)
         var transforms = ParseFirstProposal(sa.Body);
         CheckAgainstOurProposal(transforms);
 
+        if (ke.Body.Length < 4)
+            throw new InvalidDataException(Loc.T("Payload KE trop court.", "KE payload too short."));
         ushort group = U16(ke.Body, 0);
         byte[] kePublic = ke.Body[4..];
         if (group != IkePayloads.DhGroup20 || kePublic.Length != 96)
@@ -91,8 +93,13 @@ public static List<IkePayload> ParsePayloads(byte[] message)
         ?? throw new InvalidDataException(Loc.T($"Payload {type} absent de la réponse.", $"Payload {type} missing from the response."));
 
     // Payload SA : proposition (last, reserved, length, number, protocol, spiSize, count)
-    private static List<IkeTransform> ParseFirstProposal(byte[] body)
+    internal static List<IkeTransform> ParseFirstProposal(byte[] body)
     {
+        static InvalidDataException Truncated() =>
+            new(Loc.T("Proposition SA tronquée ou mal formée.", "Truncated or malformed SA proposal."));
+
+        if (body.Length < 8)
+            throw Truncated();
         byte spiSize = body[6];
         int count = body[7];
         int t = 8 + spiSize;
@@ -100,7 +107,11 @@ public static List<IkePayload> ParsePayloads(byte[] message)
         var list = new List<IkeTransform>();
         for (int i = 0; i < count; i++)
         {
+            if (t + 8 > body.Length)
+                throw Truncated();
             int tLen = U16(body, t + 2);
+            if (tLen < 8 || t + tLen > body.Length)
+                throw Truncated();
             byte type = body[t + 4];
             ushort id = U16(body, t + 6);
 
@@ -108,6 +119,8 @@ public static List<IkePayload> ParsePayloads(byte[] message)
             int a = t + 8;
             while (a < t + tLen)
             {
+                if (a + 4 > t + tLen)
+                    throw Truncated();
                 ushort attr = U16(body, a);
                 bool tv = (attr & 0x8000) != 0;
                 ushort attrType = (ushort)(attr & 0x7FFF);
@@ -120,7 +133,10 @@ public static List<IkePayload> ParsePayloads(byte[] message)
                 }
                 else
                 {
-                    a += 4 + U16(body, a + 2);
+                    int attrLen = U16(body, a + 2);
+                    if (a + 4 + attrLen > t + tLen)
+                        throw Truncated();
+                    a += 4 + attrLen;
                 }
             }
 
@@ -148,7 +164,8 @@ public static List<IkePayload> ParsePayloads(byte[] message)
     // Payload Notify : protocol, spiSize, notifyType (2), SPI, data
     private static void ThrowIfErrorNotify(byte[] body)
     {
-        byte spiSize = body[1];
+        if (body.Length < 4)
+            throw new InvalidDataException(Loc.T("Payload Notify trop court.", "Notify payload too short."));
         ushort type = U16(body, 2);
         if (type >= 16384) return;   // Notify de statut, pas une erreur
 

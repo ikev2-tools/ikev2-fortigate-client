@@ -27,7 +27,7 @@ public class TcpTransportTests
 
     [Fact]
     public void Frame_TooLarge_Throws() =>
-        Assert.Throws<InvalidOperationException>(() => Framing.TcpFrame(new byte[65534], ike: true));
+        Assert.Throws<PacketTooLargeException>(() => Framing.TcpFrame(new byte[65534], ike: true));
 
     [Fact]
     public void Classify_MarkerMeansIke_OtherwiseEsp()

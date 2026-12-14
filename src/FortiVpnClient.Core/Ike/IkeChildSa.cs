@@ -1,6 +1,7 @@
 using System;
 using System.Buffers.Binary;
 using System.IO;
+using System.Security.Cryptography;
 using FortiVpnClient.Core.Localization;
 
 namespace FortiVpnClient.Core.Ike;
@@ -29,10 +30,16 @@ public static class IkeChildSa
         CheckChosenTransforms(responderSaBody);
 
         byte[] keymat = IkeKeyDerivation.PrfPlus(keys.SkD, Concat(nonceI, nonceR), 128);
-
-        return new ChildSaKeys(
-            keymat[0..32], keymat[32..64], keymat[64..96], keymat[96..128],
-            spi, initiatorSpi);
+        try
+        {
+            return new ChildSaKeys(
+                keymat[0..32], keymat[32..64], keymat[64..96], keymat[96..128],
+                spi, initiatorSpi);
+        }
+        finally
+        {
+            CryptographicOperations.ZeroMemory(keymat);   // les clés ci-dessus sont des copies
+        }
     }
 
     // Le FortiGate doit avoir retenu exactement ce qu'on a proposé : AES-CBC 256, HMAC-SHA2-256-128,
@@ -74,10 +81,10 @@ public static class IkeChildSa
 
     public static void Wipe(ChildSaKeys k)
     {
-        Array.Clear(k.EncrInitToResp);
-        Array.Clear(k.IntegInitToResp);
-        Array.Clear(k.EncrRespToInit);
-        Array.Clear(k.IntegRespToInit);
+        CryptographicOperations.ZeroMemory(k.EncrInitToResp);
+        CryptographicOperations.ZeroMemory(k.IntegInitToResp);
+        CryptographicOperations.ZeroMemory(k.EncrRespToInit);
+        CryptographicOperations.ZeroMemory(k.IntegRespToInit);
     }
 
     private static byte[] Concat(byte[] a, byte[] b)

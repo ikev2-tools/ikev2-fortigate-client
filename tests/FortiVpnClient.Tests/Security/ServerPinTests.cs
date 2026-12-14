@@ -58,12 +58,98 @@ public class ServerPinTests : IDisposable
         Assert.False(store.Forget(id));
     }
 
+    [Theory]
+    [InlineData("{not json")]
+    [InlineData("{\"0f8fad5b-d9cb-469f-a165-70867728950e\": null}")]
+    [InlineData("{\"0f8fad5b-d9cb-469f-a165-70867728950e\": {\"Server\": \"vpn\"}}")]
+    public void Corrupted_File_Fails_Closed(string content)
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "pins.json"), content);
+        // Pas de « NoPin » silencieux : la vérification ne doit pas être sautée
+        Assert.Throws<ServerPinStoreUnreadableException>(() => Store().Check(Guid.NewGuid(), Pin()));
+        Assert.Throws<ServerPinStoreUnreadableException>(() => Store().Save(Guid.NewGuid(), Pin()));
+    }
+
     [Fact]
-    public void Corrupted_File_Is_Treated_As_Empty()
+    public void Forget_On_A_Corrupted_File_Resets_The_Store()
     {
         Directory.CreateDirectory(_dir);
         File.WriteAllText(Path.Combine(_dir, "pins.json"), "{not json");
-        Assert.Equal(PinCheck.NoPin, Store().Check(Guid.NewGuid(), Pin()).Result);
+        var id = Guid.NewGuid();
+        Assert.True(Store().Forget(id));                                    // « Faire confiance » répare
+        Assert.Equal(PinCheck.NoPin, Store().Check(id, Pin()).Result);
+        Store().Save(id, Pin());
+        Assert.Equal(PinCheck.Match, Store().Check(id, Pin()).Result);
+    }
+
+    [Fact]
+    public void Missing_Directory_Has_No_Pin()
+    {
+        var store = new ServerPinStore(Path.Combine(_dir, "absent", "pins.json"));
+        Assert.Equal(PinCheck.NoPin, store.Check(Guid.NewGuid(), Pin()).Result);
+    }
+
+    [Fact]
+    public void Save_Leaves_No_Temporary_File()
+    {
+        var store = Store();
+        store.Save(Guid.NewGuid(), Pin());
+        store.Save(Guid.NewGuid(), Pin());
+        Assert.Equal(new[] { "pins.json" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray());
+    }
+
+    [Fact]
+    public void Junction_Directory_Is_Refused()
+    {
+        Directory.CreateDirectory(_dir);
+        string target = Path.Combine(_dir, "target"), link = Path.Combine(_dir, "link");
+        Directory.CreateDirectory(target);
+        // Jonction : créée sans droits administrateur (mklink /J)
+        var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe", $"/c mklink /J \"{link}\" \"{target}\"")
+            { CreateNoWindow = true, UseShellExecute = false, RedirectStandardOutput = true };
+        using (var p = System.Diagnostics.Process.Start(psi)!) p.WaitForExit();
+        Assert.True(Directory.Exists(link));
+
+        var store = new ServerPinStore(Path.Combine(link, "pins.json"), secure: true);
+        Assert.Throws<UnauthorizedAccessException>(() => store.Check(Guid.NewGuid(), Pin()));
+        Assert.Throws<UnauthorizedAccessException>(() => store.Save(Guid.NewGuid(), Pin()));
+        Assert.Empty(Directory.GetFiles(target));
+    }
+
+    [Fact]
+    public void Directory_Created_By_Another_Account_Is_Taken_Back_Or_Refused()
+    {
+        // Dossier de test créé par le compte courant (comme un utilisateur qui crée ProgramData\FortiVpnClient d'avance).
+        // Sans droits administrateur : refus. En administrateur : dossier repris (propriétaire et droits sûrs).
+        Directory.CreateDirectory(_dir);
+        var store = new ServerPinStore(Path.Combine(_dir, "pins.json"), secure: true);
+        try
+        {
+            store.Check(Guid.NewGuid(), Pin());
+            var sec = new DirectoryInfo(_dir).GetAccessControl();
+            Assert.True(ServerPinStore.IsTrustedSecurity(sec, requireProtected: true));
+        }
+        catch (UnauthorizedAccessException) { }
+    }
+
+    [Fact]
+    public void Directory_Security_Check()
+    {
+        var safe = ServerPinStore.ProtectedDirectorySecurity();
+        safe.SetOwner(new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinAdministratorsSid, null));
+        Assert.True(ServerPinStore.IsTrustedSecurity(safe, requireProtected: true));
+
+        var users = ServerPinStore.ProtectedDirectorySecurity();
+        users.SetOwner(new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.LocalSystemSid, null));
+        users.AddAccessRule(new System.Security.AccessControl.FileSystemAccessRule(
+            new System.Security.Principal.SecurityIdentifier(System.Security.Principal.WellKnownSidType.BuiltinUsersSid, null),
+            System.Security.AccessControl.FileSystemRights.Write, System.Security.AccessControl.AccessControlType.Allow));
+        Assert.False(ServerPinStore.IsTrustedSecurity(users, requireProtected: true));
+
+        var userOwned = ServerPinStore.ProtectedDirectorySecurity();
+        userOwned.SetOwner(System.Security.Principal.WindowsIdentity.GetCurrent().User!);
+        Assert.False(ServerPinStore.IsTrustedSecurity(userOwned, requireProtected: true));
     }
 
     [Fact]

@@ -5,19 +5,38 @@ using System.Threading.Tasks;
 
 namespace FortiVpnClient.Core.Ipc;
 
-// Une application connectée au service : son flux, et qui elle est (pour le journal)
+// Une application connectée au service : son flux, qui elle est (pour le journal), et le compte qui l'a lancée,
+// lu par le système (jeton du processus client sous Windows, SO_PEERCRED sous Linux) : jamais déclaré par le client.
+//  - CallerId : SID du compte Windows (« S-1-5-21-... ») ou « uid:1000 » sous Linux ;
+//  - IsAdmin : compte Système, administrateur avec droits élevés (Windows), ou root (Linux).
 public sealed class IpcConnection : IDisposable
 {
-    public IpcConnection(Stream stream, string who)
+    private readonly Action? _onDispose;
+    private int _disposed;
+
+    public IpcConnection(Stream stream, string who, string callerId = UnknownCaller, bool isAdmin = false, Action? onDispose = null)
     {
         Stream = stream;
         Who = who;
+        CallerId = string.IsNullOrEmpty(callerId) ? UnknownCaller : callerId;
+        IsAdmin = isAdmin;
+        _onDispose = onDispose;
     }
+
+    // Compte non identifié : traité comme un utilisateur sans droits particuliers
+    public const string UnknownCaller = "?";
 
     public Stream Stream { get; }
     public string Who { get; }
+    public string CallerId { get; }
+    public bool IsAdmin { get; }
 
-    public void Dispose() => Stream.Dispose();
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref _disposed, 1) != 0) return;
+        Stream.Dispose();
+        _onDispose?.Invoke();
+    }
 }
 
 // Côté service : accepte les applications AUTORISÉES uniquement (les autres sont refusées et signalées)

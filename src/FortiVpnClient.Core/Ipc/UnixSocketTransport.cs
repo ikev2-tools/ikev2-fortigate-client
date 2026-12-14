@@ -14,6 +14,7 @@ namespace FortiVpnClient.Core.Ipc;
 //  - Fichier /run/fortivpnd/daemon.sock : root:fortivpn, droits 660 → seuls root et le groupe « fortivpn »
 //    peuvent s'y connecter (jamais joignable depuis le réseau).
 //  - Le compte du client est lu dans le noyau (SO_PEERCRED) et revérifié : root ou membre du groupe.
+//    Il identifie aussi l'appelant pour le moteur (« uid:<n> », root = administrateur).
 [SupportedOSPlatform("linux")]
 public sealed class UnixSocketListener : IIpcListener
 {
@@ -65,7 +66,9 @@ public sealed class UnixSocketListener : IIpcListener
                 client.Dispose();
                 continue;
             }
-            return new IpcConnection(new NetworkStream(client, ownsSocket: true), who);
+            // Compte du client (noyau) : root = administrateur ; sinon chaque utilisateur ne gère que ses connexions
+            uint uid = peer!.Value.Uid;
+            return new IpcConnection(new NetworkStream(client, ownsSocket: true), who, $"uid:{uid}", isAdmin: uid == 0);
         }
     }
 

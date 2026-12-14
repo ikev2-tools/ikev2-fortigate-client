@@ -26,7 +26,7 @@ public static class IkeMschapv2
     {
         byte[] ntHash = NtPasswordHash(passwordUtf16Le);
         try { return Md4(ntHash); }
-        finally { Array.Clear(ntHash); }
+        finally { CryptographicOperations.ZeroMemory(ntHash); }
     }
 
     // NT-Response sur 24 octets (RFC 2759, section 8.1). Hash NT et clés DES intermédiaires effacés.
@@ -45,15 +45,15 @@ public static class IkeMschapv2
                 byte[] part = padded.AsSpan(i * 7, 7).ToArray();
                 byte[] key = DesKey(part);
                 DesEncryptBlock(key, challengeHash).CopyTo(result, i * 8);
-                Array.Clear(part);
-                Array.Clear(key);
+                CryptographicOperations.ZeroMemory(part);
+                CryptographicOperations.ZeroMemory(key);
             }
             return result;
         }
         finally
         {
-            Array.Clear(ntHash);
-            Array.Clear(padded);
+            CryptographicOperations.ZeroMemory(ntHash);
+            CryptographicOperations.ZeroMemory(padded);
         }
     }
 
@@ -76,7 +76,7 @@ public static class IkeMschapv2
         }
         finally
         {
-            Array.Clear(expected);
+            CryptographicOperations.ZeroMemory(expected);
         }
     }
 
@@ -98,8 +98,8 @@ public static class IkeMschapv2
         }
         finally
         {
-            Array.Clear(hashHash); Array.Clear(input); Array.Clear(digest);
-            Array.Clear(masterKey); Array.Clear(send); Array.Clear(recv);
+            CryptographicOperations.ZeroMemory(hashHash); CryptographicOperations.ZeroMemory(input); CryptographicOperations.ZeroMemory(digest);
+            CryptographicOperations.ZeroMemory(masterKey); CryptographicOperations.ZeroMemory(send); CryptographicOperations.ZeroMemory(recv);
         }
     }
 
@@ -116,7 +116,7 @@ public static class IkeMschapv2
         }
         finally
         {
-            Array.Clear(hashHash); Array.Clear(input); Array.Clear(digest1);
+            CryptographicOperations.ZeroMemory(hashHash); CryptographicOperations.ZeroMemory(input); CryptographicOperations.ZeroMemory(digest1);
         }
     }
 
@@ -128,7 +128,7 @@ public static class IkeMschapv2
         byte[] input = Concat(masterKey, pad1, magic, pad2);
         byte[] digest = SHA1.HashData(input);
         try { return digest.AsSpan(0, 16).ToArray(); }
-        finally { Array.Clear(input); Array.Clear(digest); }
+        finally { CryptographicOperations.ZeroMemory(input); CryptographicOperations.ZeroMemory(digest); }
     }
 
     // ChallengeHash = SHA1(PeerChallenge | AuthenticatorChallenge | UserName)[0..8]
