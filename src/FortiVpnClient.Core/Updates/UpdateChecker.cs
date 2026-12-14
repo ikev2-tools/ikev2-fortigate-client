@@ -7,10 +7,12 @@ using System.Text.RegularExpressions;
 namespace FortiVpnClient.Core.Updates;
 
 // Résultat d'une vérification : dernière version publiée, page de la publication, plus récente que la nôtre ?
-public sealed record UpdateInfo(Version Latest, string Url, bool IsNewer);
+// Tag et Assets (fichiers attachés) servent à l'installation intégrée de la version portable (UpdateInstaller).
+public sealed record UpdateInfo(Version Latest, string Url, bool IsNewer, string? Tag = null, IReadOnlyList<ReleaseAsset>? Assets = null);
 
 // Vérification des mises à jour : une simple lecture HTTPS de la dernière publication GitHub.
-// Rien n'est téléchargé ni installé : l'utilisateur est seulement informé et peut ouvrir la page.
+// Rien n'est téléchargé ici : l'utilisateur est informé et peut ouvrir la page, ou (version portable Windows)
+// accepter l'installation, faite par UpdateInstaller après sa confirmation.
 // Aucune donnée envoyée hormis l'en-tête User-Agent (nom et version de l'application).
 // Uniquement dans l'application graphique et la commande (sans droits), jamais dans le service.
 public static class UpdateChecker
@@ -80,10 +82,11 @@ public static class UpdateChecker
             if (root.ValueKind != JsonValueKind.Object) return null;
             if (Bool(root, "draft") || Bool(root, "prerelease")) return null;
 
-            var latest = ParseTag(Str(root, "tag_name"));
+            string? tag = Str(root, "tag_name");
+            var latest = ParseTag(tag);
             string? url = Str(root, "html_url");
             if (latest is null || !IsAllowedUrl(url)) return null;
-            return new UpdateInfo(latest, url!, IsNewer(latest, current));
+            return new UpdateInfo(latest, url!, IsNewer(latest, current), tag, UpdateInstaller.ParseAssets(root));
         }
         catch (JsonException) { return null; }
     }

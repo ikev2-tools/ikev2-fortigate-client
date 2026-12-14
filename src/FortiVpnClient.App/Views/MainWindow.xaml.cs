@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -90,10 +90,18 @@ public partial class MainWindow : Window
         UpdatePill.Visibility = available is null ? Visibility.Collapsed : Visibility.Visible;
         if (available is not null)
             UpdatePillText.Text = Tr.F("UpdatePill", available.Latest.ToString(3));
+        UpdatePill.ToolTip = Tr.T(_app.CanInstallUpdates ? "UpdatePillInstallTip" : "UpdatePillTip");
     }
 
     private void About_Click(object sender, RoutedEventArgs e) =>
-        new AboutWindow(_app.Updates) { Owner = this }.ShowDialog();
+        new AboutWindow(_app.Updates, _app.CanInstallUpdates ? owner => _app.OfferUpdate(owner) : null) { Owner = this }.ShowDialog();
+
+    // Version portable : proposition d'installation directe ; version installée : fenêtre À propos
+    private void UpdatePill_Click(object sender, RoutedEventArgs e)
+    {
+        if (_app.CanInstallUpdates) _app.OfferUpdate(this);
+        else About_Click(sender, e);
+    }
 
     private void Vm_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {

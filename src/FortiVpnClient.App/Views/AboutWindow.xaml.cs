@@ -7,14 +7,17 @@ using FortiVpnClient.Core.Updates;
 namespace FortiVpnClient.App.Views;
 
 // Fenêtre « À propos » : version, licence, lien du projet et état des mises à jour.
-// « Télécharger » ouvre seulement la page de la publication dans le navigateur : rien n'est installé automatiquement.
+// « Télécharger » ouvre la page de la publication dans le navigateur. Version portable (install fourni) :
+// « Installer » ouvre la proposition d'installation, qui demande confirmation avant tout téléchargement.
 public partial class AboutWindow : Window
 {
     private readonly UpdateMonitor _updates;
+    private readonly Action<Window>? _install;
 
-    public AboutWindow(UpdateMonitor updates)
+    public AboutWindow(UpdateMonitor updates, Action<Window>? install = null)
     {
         _updates = updates;
+        _install = install;
         InitializeComponent();
         AppName.Text = AppInfo.DisplayName;
         RepoText.Text = UpdateChecker.RepoUrl;
@@ -44,13 +47,19 @@ public partial class AboutWindow : Window
             _ => ("", Res("InkSoft"))                           // vérification en cours
         };
         DownloadButton.Visibility = state == UpdateState.Available ? Visibility.Visible : Visibility.Collapsed;
+        DownloadText.Text = Tr.T(_install is null ? "UpdateDownload" : "UpdateInstall");
+        DownloadButton.ToolTip = Tr.T(_install is null ? "UpdateDownloadTip" : "UpdateInstallTip");
         CheckNowButton.IsEnabled = state != UpdateState.Checking;
     }
 
     private Brush Res(string key) => (Brush)FindResource(key);
 
     private void Repo_Click(object sender, RoutedEventArgs e) => _updates.OpenRepository();
-    private void Download_Click(object sender, RoutedEventArgs e) => _updates.OpenReleasePage();
+    private void Download_Click(object sender, RoutedEventArgs e)
+    {
+        if (_install is not null) _install(this);
+        else _updates.OpenReleasePage();
+    }
     private async void CheckNow_Click(object sender, RoutedEventArgs e) => await _updates.CheckNowAsync();
 
     private void AutoCheck_Changed(object sender, RoutedEventArgs e) => _updates.AutoCheck = AutoCheckBox.IsChecked == true;

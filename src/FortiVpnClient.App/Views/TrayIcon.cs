@@ -20,6 +20,7 @@ public sealed class TrayIcon : IDisposable
     private readonly Forms.NotifyIcon _icon;
     private readonly Icon _on, _off;
     private readonly Forms.ToolStripMenuItem _connect, _disconnect, _header, _open, _quitItem;
+    private Action? _tipClicked;   // action de la dernière bulle (ex. proposer la mise à jour), sinon simple ouverture
 
     public TrayIcon(MainViewModel vm, Action showWindow, Func<Task> quit)
     {
@@ -44,17 +45,30 @@ public sealed class TrayIcon : IDisposable
 
         _icon = new Forms.NotifyIcon { Icon = _off, ContextMenuStrip = menu, Visible = true };
         _icon.DoubleClick += (_, _) => _showWindow();
-        _icon.BalloonTipClicked += (_, _) => _showWindow();
+        _icon.BalloonTipClicked += (_, _) =>
+        {
+            var action = _tipClicked;
+            _tipClicked = null;
+            _showWindow();
+            action?.Invoke();
+        };
 
         _vm.PropertyChanged += OnVmChanged;
         Tr.I.PropertyChanged += (_, _) => Refresh();
         _vm.Notify += (title, text, isError) =>
+        {
+            _tipClicked = null;
             _icon.ShowBalloonTip(5000, title, text, isError ? Forms.ToolTipIcon.Warning : Forms.ToolTipIcon.Info);
+        };
         Refresh();
     }
 
-    public void ShowTip(string title, string text) =>
-        _icon.ShowBalloonTip(4000, title, text, Forms.ToolTipIcon.Info);
+    // onClick : appelé (après ouverture de la fenêtre) si l'utilisateur clique sur la bulle
+    public void ShowTip(string title, string text, Action? onClick = null)
+    {
+        _tipClicked = onClick;
+        _icon.ShowBalloonTip(onClick is null ? 4000 : 8000, title, text, Forms.ToolTipIcon.Info);
+    }
 
     private static Icon LoadIcon(string name)
     {

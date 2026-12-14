@@ -1,5 +1,7 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Globalization;
+using System.IO;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Threading;
@@ -11,6 +13,7 @@ using FortiVpnClient.App.Settings;
 using FortiVpnClient.App.Updates;
 using FortiVpnClient.App.ViewModels;
 using FortiVpnClient.Core.Localization;
+using FortiVpnClient.Core.Updates;
 using FortiVpnClient.App.Views;
 
 namespace FortiVpnClient.App;
@@ -46,6 +49,10 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+
+        // Redémarrage après une mise à jour : on attend la fin de l'ancienne instance (verrou d'instance unique,
+        // moteur VPN et fichiers « .old » libérés)
+        WaitForPreviousInstance(e.Args);
 
         // Dossier personnel de l'utilisateur. En mode portable l'appli se relance en administrateur (parfois sous un
         // AUTRE compte) : l'instance d'origine transmet le vrai dossier via « --home= » pour les sélecteurs de fichiers.
@@ -85,6 +92,10 @@ public partial class App : Application
                 Shutdown();
                 return;
             }
+            // Restes d'une mise à jour précédente (anciens fichiers renommés en .old), sans attendre ni échouer
+            if (Path.GetDirectoryName(Environment.ProcessPath) is { } appDir)
+                UpdateInstaller.CleanupLeftovers(appDir);
+
             // Seul ce même exécutable peut piloter le moteur intégré
             _localHost = new VpnHost(Environment.ProcessPath);
             _localHost.Start();
@@ -97,14 +108,25 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(ShowMainWindow);
         }) { IsBackground = true, Name = "Afficher la fenêtre" }.Start();
 
-        // Mises à jour : simple lecture HTTPS de la dernière publication GitHub (rien n'est téléchargé)
+        // Mises à jour : lecture HTTPS de la dernière publication GitHub ; en version portable, installation
+        // proposée (téléchargement seulement après confirmation de l'utilisateur)
         Updates = new UpdateMonitor(Settings, Settings.Save);
 
         _vm = new MainViewModel();
         _window = new MainWindow(_vm, this);
         _tray = new TrayIcon(_vm, ShowMainWindow, QuitAsync);
-        Updates.Notify += (title, text) => _tray?.ShowTip(title, text);
+        Updates.Notify += (title, text) =>
+        {
+            if (CanInstallUpdates)
+                _tray?.ShowTip(title, text + "\n" + Tr.T("UpdateClickToInstall"),
+                    () => Dispatcher.BeginInvoke(() => OfferUpdate(_window)));
+            else
+                _tray?.ShowTip(title, text);
+        };
         Updates.Start();
+
+        if (e.Args.Contains("--updated"))
+            _vm.AddLog(Tr.F("UpdateInstalled", UpdateMonitor.CurrentVersionText));
 
         if (!e.Args.Contains("--tray"))
             ShowMainWindow();
@@ -237,14 +259,115 @@ public partial class App : Application
             await _vm.DisconnectAndWaitAsync();
         }
 
+        await StopAndExitAsync(null);
+    }
+
+    // ---------------------------------------------------------------- installation des mises à jour (portable)
+
+    private UpdateInstallWindow? _updateWindow;
+
+    // Installation intégrée : seulement en version portable (en version installée, le service et les fichiers
+    // de Program Files sont mis à jour par install.ps1 ; l'utilisateur ouvre la page de la version)
+    public bool CanInstallUpdates => IsPortable;
+
+    public bool HasActiveVpn => _vm?.AnyActive == true;
+
+    // Dossier à mettre à jour : celui de FortiVpnClient.exe, et seulement s'il s'agit de la version portable
+    // (exécutable unique : pas de FortiVpnClient.dll à côté, comme dans une compilation de développement)
+    public string? UpdateTargetDirectory
+    {
+        get
+        {
+            string? exe = Environment.ProcessPath;
+            string? dir = Path.GetDirectoryName(exe);
+            if (exe is null || dir is null || !IsPortable) return null;
+            if (!string.Equals(Path.GetFileName(exe), UpdateInstaller.ExeName, StringComparison.OrdinalIgnoreCase)) return null;
+            if (File.Exists(Path.Combine(dir, "FortiVpnClient.dll"))) return null;
+            return dir;
+        }
+    }
+
+    // Propose d'installer la version disponible (une seule fenêtre à la fois)
+    public void OfferUpdate(Window? owner)
+    {
+        var info = Updates.Available;
+        if (info is null || _quitting) return;
+        if (!CanInstallUpdates)
+        {
+            Updates.OpenReleasePage();
+            return;
+        }
+        if (_updateWindow is not null)
+        {
+            _updateWindow.Activate();
+            return;
+        }
+        if (owner is null or Views.MainWindow) ShowMainWindow();
+        _updateWindow = new UpdateInstallWindow(this, info);
+        if (owner is { IsVisible: true }) _updateWindow.Owner = owner;
+        else _updateWindow.WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        try { _updateWindow.ShowDialog(); }
+        finally { _updateWindow = null; }
+    }
+
+    // Nouveaux fichiers en place : déconnexion propre (routes et DNS rétablis), arrêt du moteur, puis lancement
+    // de la nouvelle version, qui attend la fin de cette instance avant de démarrer
+    public async Task RestartAfterUpdateAsync()
+    {
+        if (_quitting || _vm is null) return;
+        await _vm.DisconnectAndWaitAsync();
+        await StopAndExitAsync(() => StartUpdatedInstance());
+    }
+
+    private void StartUpdatedInstance()
+    {
+        try
+        {
+            string exe = Path.Combine(UpdateTargetDirectory ?? AppContext.BaseDirectory, UpdateInstaller.ExeName);
+            // Lancée depuis ce processus administrateur : la nouvelle instance l'est aussi (pas de nouvelle demande)
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exe)!
+            };
+            psi.ArgumentList.Add("--home=" + UserHome);
+            psi.ArgumentList.Add("--wait-pid=" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            psi.ArgumentList.Add("--updated");
+            using var _ = Process.Start(psi);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            MessageBox.Show(Tr.F("UpdateRestartFailed", ex.Message), AppInfo.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // « --wait-pid=<n> » : attend (30 s au plus) la fin de l'instance précédente
+    private static void WaitForPreviousInstance(string[] args)
+    {
+        var arg = args.FirstOrDefault(a => a.StartsWith("--wait-pid=", StringComparison.Ordinal));
+        if (arg is null || !int.TryParse(arg["--wait-pid=".Length..], NumberStyles.None, CultureInfo.InvariantCulture, out int pid)
+            || pid == Environment.ProcessId)
+            return;
+        try
+        {
+            using var previous = Process.GetProcessById(pid);
+            previous.WaitForExit(TimeSpan.FromSeconds(30));
+        }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or Win32Exception) { }   // déjà terminée
+    }
+
+    // Arrêt complet ; beforeExit est appelé une fois le moteur arrêté, juste avant la fin du processus
+    private async Task StopAndExitAsync(Action? beforeExit)
+    {
         _quitting = true;
         Updates.Dispose();
         if (_localHost is not null)
             await _localHost.StopAsync();   // mode portable : moteur intégré arrêté (déconnexion propre)
         _tray?.Dispose();
         _window?.Close();
-        _vm.Dispose();
+        _vm?.Dispose();
         _instance?.ReleaseMutex();
+        beforeExit?.Invoke();
         Shutdown();
     }
 }
