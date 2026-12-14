@@ -1,0 +1,36 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+# Visual Studio Version 17
+VisualStudioVersion = 17.0.31903.59
+MinimumVisualStudioVersion = 10.0.40219.1
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{196F348C-609C-4A69-ACD3-5DE6F328CFA1}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FortiVpnClient.App", "src\FortiVpnClient.App\FortiVpnClient.App.csproj", "{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01}"
+EndProject
+Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "tests", "tests", "{A8CB72FC-5E6E-42DE-A354-DE9CBEA2937C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "FortiVpnClient.Tests", "tests\FortiVpnClient.Tests\FortiVpnClient.Tests.csproj", "{785A70EF-86E2-4A4E-A517-3F07C05816CE}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(SolutionProperties) = preSolution
+		HideSolutionNode = FALSE
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01}.Release|Any CPU.Build.0 = Release|Any CPU
+		{785A70EF-86E2-4A4E-A517-3F07C05816CE}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{785A70EF-86E2-4A4E-A517-3F07C05816CE}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{785A70EF-86E2-4A4E-A517-3F07C05816CE}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{785A70EF-86E2-4A4E-A517-3F07C05816CE}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(NestedProjects) = preSolution
+		{1DE102B9-9F1D-42A1-81D3-22E9F3D3CD01} = {196F348C-609C-4A69-ACD3-5DE6F328CFA1}
+		{785A70EF-86E2-4A4E-A517-3F07C05816CE} = {A8CB72FC-5E6E-42DE-A354-DE9CBEA2937C}
+	EndGlobalSection
+EndGlobal
