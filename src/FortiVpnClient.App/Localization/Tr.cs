@@ -118,7 +118,7 @@ public sealed class Tr : INotifyPropertyChanged
         ["UpdatePillTip"] = ("Une nouvelle version est disponible : voir les détails", "A new version is available: see the details"),
         ["UpdateAvailableTitle"] = ("Mise à jour disponible", "Update available"),
         ["UpdateAvailableText"] = ("FortiVpnClient {0} est disponible (tu as la {1}).", "FortiVpnClient {0} is available (you have {1})."),
-        // Installation intégrée (version portable Windows)
+        // Installation intégrée (version portable Windows, et version installée par le service)
         ["UpdateInstall"] = ("Installer", "Install"),
         ["UpdateInstallTip"] = ("Télécharge la nouvelle version depuis GitHub, la vérifie, remplace les fichiers et redémarre l'application", "Downloads the new version from GitHub, verifies it, replaces the files and restarts the application"),
         ["UpdatePillInstallTip"] = ("Une nouvelle version est disponible : cliquer pour l'installer", "A new version is available: click to install it"),
@@ -141,6 +141,21 @@ public sealed class Tr : INotifyPropertyChanged
         ["UpdateUnexpectedLocation"] = ("l'application ne tourne pas depuis la version portable (FortiVpnClient.exe seul dans son dossier)", "the application is not running from the portable version (FortiVpnClient.exe alone in its folder)"),
         ["UpdateInstalled"] = ("Mise à jour installée : version {0}", "Update installed: version {0}"),
         ["UpdateRestartFailed"] = ("La nouvelle version est installée mais l'application n'a pas pu redémarrer ({0}). Relance FortiVpnClient.exe.", "The new version is installed but the application could not restart ({0}). Start FortiVpnClient.exe again."),
+        // Installation intégrée de la version installée (faite par le service Windows)
+        ["UpdateInstallTextService"] = ("Le service FortiVpnClient va télécharger la version {0} depuis GitHub, vérifier son empreinte SHA-256, la version des programmes et la signature de wintun.dll, puis remplacer les fichiers dans Program Files et redémarrer. L'application redémarre ensuite toute seule.\n\nTu as actuellement la version {1}.",
+                                        "The FortiVpnClient service will download version {0} from GitHub, verify its SHA-256 checksum, the program versions and the wintun.dll signature, then replace the files in Program Files and restart. The application then restarts by itself.\n\nYou currently have version {1}."),
+        ["UpdateInstallVpnService"] = ("Toutes les connexions VPN de l'ordinateur seront coupées pendant la mise à jour (moins d'une minute) : à refaire ensuite.",
+                                       "All VPN connections on this computer will be closed during the update (less than a minute): reconnect afterwards."),
+        ["UpdateServiceChecking"] = ("Le service recherche la dernière version…", "The service is looking for the latest version…"),
+        ["UpdateServiceInstalling"] = ("Le service installe la nouvelle version : connexions coupées, l'application va redémarrer…",
+                                       "The service is installing the new version: connections closed, the application will restart…"),
+        ["UpdateServiceUnavailable"] = ("le service FortiVpnClient est injoignable", "the FortiVpnClient service is unreachable"),
+        ["UpdateServiceNoAnswer"] = ("le service FortiVpnClient n'a pas répondu à la demande de mise à jour", "the FortiVpnClient service did not answer the update request"),
+        ["UpdateServiceApplyingLog"] = ("Le service installe la version {0} : l'application redémarrera quand il sera revenu", "The service is installing version {0}: the application will restart once it is back"),
+        ["UpdateServiceNotBack"] = ("Le service FortiVpnClient n'est pas revenu après la mise à jour. L'application redémarre quand même ; si le problème continue, réinstalle FortiVpnClient avec install.ps1 (journal : C:\\ProgramData\\FortiVpnClient\\update.log, lisible en administrateur).",
+                                    "The FortiVpnClient service did not come back after the update. The application restarts anyway; if the problem persists, reinstall FortiVpnClient with install.ps1 (log: C:\\ProgramData\\FortiVpnClient\\update.log, readable as administrator)."),
+        ["UpdateServiceFailedAfterRestart"] = ("La mise à jour vers la version {0} a échoué : {1}\n\nOuvrir la page de la version pour l'installer toi-même ?",
+                                               "The update to version {0} failed: {1}\n\nOpen the release page to install it yourself?"),
         ["Close"] = ("Fermer", "Close"),
 
         // Carte d'état

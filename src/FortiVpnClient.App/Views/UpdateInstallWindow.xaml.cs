@@ -3,29 +3,38 @@ using System.Globalization;
 using System.Windows;
 using FortiVpnClient.App.Localization;
 using FortiVpnClient.App.Updates;
+using FortiVpnClient.Core.Ipc;
 using FortiVpnClient.Core.Updates;
 
 namespace FortiVpnClient.App.Views;
 
-// Proposition d'installer une nouvelle version (version portable Windows uniquement) :
+// Proposition d'installer une nouvelle version :
 //  1. confirmation : « Installer » / « Plus tard », lien vers les nouveautés ;
-//  2. téléchargement et vérifications (UpdateInstaller.PrepareAsync) avec progression et « Annuler » ;
-//  3. remplacement des fichiers (plus annulable), puis déconnexion et redémarrage de l'application (App) ;
+//  2. téléchargement et vérifications avec progression et « Annuler » :
+//     - version portable : par l'application elle-même (UpdateInstaller.PrepareAsync) ;
+//     - version installée : par le service (commande InstallUpdate), progression reçue du service ;
+//  3. remplacement des fichiers (plus annulable), puis redémarrage de l'application (App) — version installée :
+//     le service coupe les connexions, l'assistant remplace les fichiers, et l'application se relance au retour du service ;
 //  en cas d'échec : la raison, et un bouton pour ouvrir la page de la version à la place.
 public partial class UpdateInstallWindow : Window
 {
     private enum Phase { Confirm, Working, Installing, Failed }
 
+    private static readonly TimeSpan ServiceAnswerTimeout = TimeSpan.FromSeconds(20);
+
     private readonly App _app;
     private readonly UpdateInfo _info;
+    private readonly bool _viaService;
     private Phase _phase = Phase.Confirm;
     private CancellationTokenSource? _cancel;
     private string? _error;
+    private bool _serviceAnswered;
 
     public UpdateInstallWindow(App app, UpdateInfo info)
     {
         _app = app;
         _info = info;
+        _viaService = app.IsServiceMode;
         InitializeComponent();
         Tr.I.PropertyChanged += OnLanguageChanged;
         Refresh();
@@ -38,8 +47,9 @@ public partial class UpdateInstallWindow : Window
     private void Refresh()
     {
         HeaderText.Text = _phase == Phase.Failed ? Tr.T("UpdateInstallFailedTitle") : Tr.F("UpdateInstallTitle", Version);
-        BodyText.Text = Tr.F("UpdateInstallText", Version, UpdateMonitor.CurrentVersionText);
-        VpnText.Text = Tr.T(_app.HasActiveVpn ? "UpdateInstallVpnActive" : "UpdateInstallVpn");
+        BodyText.Text = Tr.F(_viaService ? "UpdateInstallTextService" : "UpdateInstallText", Version, UpdateMonitor.CurrentVersionText);
+        VpnText.Text = Tr.T(_viaService ? "UpdateInstallVpnService"
+            : _app.HasActiveVpn ? "UpdateInstallVpnActive" : "UpdateInstallVpn");
 
         ConfirmPanel.Visibility = _phase == Phase.Confirm ? Visibility.Visible : Visibility.Collapsed;
         ProgressPanel.Visibility = _phase is Phase.Working or Phase.Installing ? Visibility.Visible : Visibility.Collapsed;
@@ -97,6 +107,12 @@ public partial class UpdateInstallWindow : Window
 
     private async Task InstallAsync()
     {
+        if (_viaService)
+        {
+            await InstallViaServiceAsync();
+            return;
+        }
+
         string? appDir = _app.UpdateTargetDirectory;
         if (appDir is null)
         {
@@ -145,6 +161,69 @@ public partial class UpdateInstallWindow : Window
         await _app.RestartAfterUpdateAsync();
     }
 
+    // ---------------------------------------------------------------- version installée : par le service
+
+    // La requête ne contient rien : le service cherche lui-même la dernière version, la télécharge et la vérifie
+    private async Task InstallViaServiceAsync()
+    {
+        _phase = Phase.Working;
+        _cancel = new CancellationTokenSource();
+        _serviceAnswered = false;
+        Progress.IsIndeterminate = true;
+        ProgressText.Text = Tr.T("UpdateServiceChecking");
+        Refresh();
+
+        _app.ServiceUpdateReceived += OnServiceUpdate;
+        if (!await _app.RequestServiceUpdateAsync())
+        {
+            Fail(Tr.T("UpdateServiceUnavailable"));
+            return;
+        }
+
+        // Aucune réponse : service d'une version qui ne connaît pas cette commande, ou injoignable
+        await Task.Delay(ServiceAnswerTimeout);
+        if (!_serviceAnswered && _phase == Phase.Working && !(_cancel?.IsCancellationRequested ?? true))
+            Fail(Tr.T("UpdateServiceNoAnswer"));
+    }
+
+    private void OnServiceUpdate(IpcUpdateStatus s)
+    {
+        if (_phase is not (Phase.Working or Phase.Installing)) return;
+        _serviceAnswered = true;
+        switch (s.Stage)
+        {
+            case IpcUpdateStage.Checking:
+                Progress.IsIndeterminate = true;
+                ProgressText.Text = Tr.T("UpdateServiceChecking");
+                break;
+            case IpcUpdateStage.Downloading:
+                ShowProgress(new UpdateProgress(UpdateStage.Downloading, s.Done, s.Total));
+                break;
+            case IpcUpdateStage.Verifying:
+                ShowProgress(new UpdateProgress(UpdateStage.Verifying, 0, 0));
+                break;
+            case IpcUpdateStage.Extracting:
+                ShowProgress(new UpdateProgress(UpdateStage.Extracting, 0, 0));
+                break;
+            case IpcUpdateStage.Applying:
+                // Point de non-retour : l'application se relancera quand le service sera revenu (App)
+                _phase = Phase.Installing;
+                Progress.IsIndeterminate = true;
+                ProgressText.Text = Tr.T("UpdateServiceInstalling");
+                Refresh();
+                break;
+            case IpcUpdateStage.Failed:
+                if (_cancel?.IsCancellationRequested == true && _phase == Phase.Working)
+                {
+                    _phase = Phase.Confirm;
+                    Close();
+                }
+                else
+                    Fail(s.Error ?? "?");
+                break;
+        }
+    }
+
     private void Fail(string reason)
     {
         _error = reason;
@@ -158,6 +237,16 @@ public partial class UpdateInstallWindow : Window
     {
         switch (_phase)
         {
+            case Phase.Working when _viaService:
+                // Version installée : le service est prié d'abandonner (s'il n'a pas encore coupé les connexions) ;
+                // la fenêtre se ferme tout de suite (s'il était trop tard, l'application se relancera quand même)
+                if (_cancel is { IsCancellationRequested: false })
+                {
+                    _cancel.Cancel();
+                    _ = _app.CancelServiceUpdateAsync();
+                }
+                _phase = Phase.Confirm;
+                break;
             case Phase.Working:
                 // Fermeture pendant le téléchargement : annulation, la fenêtre se ferme quand c'est fait
                 e.Cancel = true;
@@ -177,6 +266,7 @@ public partial class UpdateInstallWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         Tr.I.PropertyChanged -= OnLanguageChanged;
+        _app.ServiceUpdateReceived -= OnServiceUpdate;
         _cancel?.Dispose();
         base.OnClosed(e);
     }

@@ -11,10 +11,11 @@ namespace FortiVpnClient.Core.Updates;
 public sealed record UpdateInfo(Version Latest, string Url, bool IsNewer, string? Tag = null, IReadOnlyList<ReleaseAsset>? Assets = null);
 
 // Vérification des mises à jour : une simple lecture HTTPS de la dernière publication GitHub.
-// Rien n'est téléchargé ici : l'utilisateur est informé et peut ouvrir la page, ou (version portable Windows)
-// accepter l'installation, faite par UpdateInstaller après sa confirmation.
+// Rien n'est téléchargé ici : l'utilisateur est informé et peut ouvrir la page, ou (Windows) accepter l'installation,
+// faite après sa confirmation par UpdateInstaller (version portable) ou par le service (version installée).
 // Aucune donnée envoyée hormis l'en-tête User-Agent (nom et version de l'application).
-// Uniquement dans l'application graphique et la commande (sans droits), jamais dans le service.
+// Dans l'application graphique et la commande (sans droits) ; dans le service Windows seulement quand une application
+// demande la mise à jour (InstalledUpdater : le service relit lui-même la dernière version, jamais celle de l'application).
 public static class UpdateChecker
 {
     public const string RepoUrl = "https://github.com/ikev2-tools/ikev2-fortigate-client";

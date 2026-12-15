@@ -3,6 +3,7 @@ using FortiVpnClient.Core.Diagnostics;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
 using FortiVpnClient.Core.Session;
+using FortiVpnClient.Core.Updates;
 
 namespace FortiVpnClient.Core.Ipc;
 
@@ -57,6 +58,22 @@ public sealed class VpnHost
 
     // Avant chaque connexion : refus éventuel (Linux : connexion déjà lancée par la commande fortivpn)
     public Func<Guid, string?>? ConnectGuard { get; set; }
+
+    // Service Windows installé : mise à jour faite par le service à la demande d'une application (InstallUpdate).
+    // null (appli portable, mode console, Linux) : commande refusée.
+    public IInstalledUpdater? Updater { get; set; }
+
+    private readonly object _updateLock = new();
+    private bool _updateRunning;
+    private volatile bool _updateApplying;              // connexions coupées, le service va s'arrêter : plus de connexion
+    private DateTime? _lastUpdateRequestUtc;
+    private string? _updateRequester;
+    private CancellationTokenSource? _updateCancel;
+    private IpcUpdateStatus? _updateStatus;             // dernière étape annoncée
+    private IpcUpdateStatus? _restartResult;            // résultat de la mise à jour qui a (re)démarré ce service
+    private DateTime _restartResultUtc;
+    private DateTime _lastProgressUtc;
+    private Task _updateBroadcast = Task.CompletedTask; // envois des étapes, dans l'ordre
 
     // À chaque changement d'état d'une session (Linux : fichiers d'état partagés avec la commande)
     public event Action<Guid, VpnSession>? SessionChanged;
@@ -301,6 +318,8 @@ public sealed class VpnHost
                     await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Log, Log = line.Text });
             if (_managesProfiles)
                 await SendProfilesAsync(c);
+            if (CurrentUpdateStatus() is { } update)
+                await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Update, Update = update });
 
             while (!ct.IsCancellationRequested)
             {
@@ -402,6 +421,16 @@ public sealed class VpnHost
                 TrustServer(c, trustId);
                 break;
 
+            case IpcCommand.InstallUpdate:
+                r.Wipe();
+                await RequestUpdateAsync(c);
+                break;
+
+            case IpcCommand.CancelUpdate:
+                r.Wipe();
+                CancelUpdate(c);
+                break;
+
             default:
                 r.Wipe();
                 Log(Loc.T($"Commande invalide ignorée : {r.Command}", $"Invalid command ignored: {r.Command}"), caller: c.CallerId);
@@ -477,7 +506,8 @@ public sealed class VpnHost
 
         var session = SessionFor(profile.Id);
         string? refusal =
-            _testRunning ? Loc.T("un test est en cours", "a test is running")
+            _updateApplying ? Loc.T("mise à jour du service en cours", "service update in progress")
+            : _testRunning ? Loc.T("un test est en cours", "a test is running")
             : session.State != VpnState.Disconnected ? Loc.T("cette connexion est déjà active", "this connection is already active")
             : _sessions.Values.Count(s => s.State != VpnState.Disconnected) >= MaxSessions
                 ? Loc.T($"{MaxSessions} connexions simultanées au plus", $"at most {MaxSessions} simultaneous connections")
@@ -730,12 +760,177 @@ public sealed class VpnHost
         }
     }
 
+    // ---------------------------------------------------------------- mise à jour par le service (Windows installé)
+
+    // Comptes qui ont lancé les connexions actives (null : inconnu)
+    private List<string?> ActiveSessionStarters() => _sessions
+        .Where(kv => kv.Value.State != VpnState.Disconnected)
+        .Select(kv => _startedBy.TryGetValue(kv.Key, out var by) ? by : null)
+        .ToList();
+
+    // Demande d'une application : le service relit lui-même la dernière publication (la requête ne contient rien).
+    // Refus (non disponible, déjà en cours, trop tôt, connexions d'un autre compte) : envoyé à ce client seulement.
+    private async Task RequestUpdateAsync(Client c)
+    {
+        string? refusal = null;
+        CancellationTokenSource? cts = null;
+        lock (_updateLock)
+        {
+            if (Updater is null)
+                refusal = Loc.T("la mise à jour par le service n'est pas disponible ici", "the update through the service is not available here");
+            else
+            {
+                var decision = InstalledUpdate.Authorize(c.IsAdmin, c.CallerId, ActiveSessionStarters(), _updateRunning,
+                    _lastUpdateRequestUtc, DateTime.UtcNow);
+                if (decision != UpdateRequestDecision.Allowed)
+                    refusal = InstalledUpdate.RefusalMessage(decision);
+                else
+                {
+                    _updateRunning = true;
+                    _lastUpdateRequestUtc = DateTime.UtcNow;
+                    _updateRequester = c.CallerId;
+                    _updateCancel = cts = new CancellationTokenSource();
+                }
+            }
+        }
+
+        if (refusal is not null)
+        {
+            Log(Loc.T($"Mise à jour refusée : {refusal}", $"Update refused: {refusal}"), caller: c.CallerId);
+            await SendAsync(c, new IpcEvent { Kind = IpcEventKind.Update, Update = new IpcUpdateStatus { Stage = IpcUpdateStage.Failed, Error = refusal } });
+            return;
+        }
+
+        Log(Loc.T($"Mise à jour demandée par le compte {c.CallerId} ({c.Connection.Who})", $"Update requested by account {c.CallerId} ({c.Connection.Who})"),
+            caller: AdminsOnly);
+        Log(Loc.T("Mise à jour du service demandée : recherche de la dernière version…", "Service update requested: looking for the latest version…"));
+        _ = Task.Run(() => RunUpdateAsync(c, cts!));
+    }
+
+    private async Task RunUpdateAsync(Client requester, CancellationTokenSource cts)
+    {
+        try
+        {
+            await Updater!.RunAsync($"{requester.CallerId} ({requester.Connection.Who})", BeforeApplyAsync, PublishUpdate, cts.Token);
+        }
+        catch (OperationCanceledException)
+        {
+            Log(Loc.T("Mise à jour annulée", "Update cancelled"));
+            PublishUpdate(new IpcUpdateStatus { Stage = IpcUpdateStage.Failed, Error = Loc.T("mise à jour annulée", "update cancelled") });
+        }
+        catch (Exception ex)
+        {
+            Log(Loc.T($"⚠ Mise à jour impossible : {ex.Message}", $"⚠ Update failed: {ex.Message}"));
+            PublishUpdate(new IpcUpdateStatus { Stage = IpcUpdateStage.Failed, Error = ex.Message });
+        }
+        finally
+        {
+            lock (_updateLock)
+            {
+                _updateRunning = false;
+                _updateApplying = false;
+                _updateRequester = null;
+                _updateCancel = null;
+            }
+            cts.Dispose();
+        }
+
+        // Point de non-retour : dernière vérification, annonce aux applications (elles se relanceront quand le service
+        // reviendra), puis toutes les connexions sont coupées proprement (Delete IKE, routes et DNS rétablis)
+        async Task BeforeApplyAsync(Version version)
+        {
+            lock (_updateLock)
+            {
+                if (!requester.IsAdmin && ActiveSessionStarters().Any(s => s != requester.CallerId))
+                    throw new UpdateInstallException(InstalledUpdate.RefusalMessage(UpdateRequestDecision.OtherUsersConnected));
+                _updateApplying = true;
+            }
+            Log(Loc.T($"Installation de la version {version.ToString(3)} : les connexions sont coupées et le service va redémarrer",
+                      $"Installing version {version.ToString(3)}: connections are closed and the service will restart"));
+            PublishUpdate(new IpcUpdateStatus { Stage = IpcUpdateStage.Applying, Version = version.ToString(3) });
+            var stops = _sessions.Values.Select(s => Stop(s, Loc.T("mise à jour du service", "service update"))).ToArray();
+            try { await Task.WhenAll(stops).WaitAsync(TimeSpan.FromSeconds(25)); }
+            catch (TimeoutException) { }
+            foreach (var s in _sessions.Values.Where(s => s.State != VpnState.Disconnected))
+                try { await s.StopAsync(Loc.T("mise à jour du service", "service update")).WaitAsync(TimeSpan.FromSeconds(5)); }
+                catch (Exception) { }
+        }
+    }
+
+    // Annulation (avant le point de non-retour) : par le compte qui a demandé la mise à jour, ou un administrateur
+    private void CancelUpdate(Client c)
+    {
+        lock (_updateLock)
+        {
+            if (_updateCancel is null || _updateApplying) return;
+            if (!c.IsAdmin && c.CallerId != _updateRequester) return;
+            try { _updateCancel.Cancel(); } catch (ObjectDisposedException) { }
+        }
+    }
+
+    // Étape envoyée à toutes les applications (progression du téléchargement : 4 fois par seconde au plus)
+    private void PublishUpdate(IpcUpdateStatus status)
+    {
+        var now = DateTime.UtcNow;
+        bool isLastChunk = status.Total > 0 && status.Done >= status.Total;
+        if (status.Stage == IpcUpdateStage.Downloading && _updateStatus?.Stage == IpcUpdateStage.Downloading
+            && !isLastChunk && now - _lastProgressUtc < TimeSpan.FromMilliseconds(250))
+            return;
+        lock (_updateLock)
+        {
+            _lastProgressUtc = now;
+            _updateStatus = status;
+            _updateBroadcast = _updateBroadcast.ContinueWith(_ => BroadcastUpdateAsync(status), TaskScheduler.Default).Unwrap();
+        }
+    }
+
+    private async Task BroadcastUpdateAsync(IpcUpdateStatus status)
+    {
+        var e = new IpcEvent { Kind = IpcEventKind.Update, Update = status };
+        foreach (var c in _clients.Values)
+            await SendAsync(c, e);
+    }
+
+    // Résultat de la mise à jour précédente (lu au démarrage du service dans le fichier de l'assistant) :
+    // envoyé aux applications connectées, et à celles qui se connectent dans les minutes qui suivent
+    public void PublishUpdateResult(UpdateResult result)
+    {
+        if (result.Outcome == UpdateOutcome.Pending) return;
+        bool ok = result.Outcome == UpdateOutcome.Succeeded;
+        string v = result.Version.ToString(3);
+        Log(ok ? Loc.T($"Mise à jour installée : version {v}", $"Update installed: version {v}")
+               : Loc.T($"⚠ La mise à jour vers la version {v} a échoué : {result.Message}", $"⚠ The update to version {v} failed: {result.Message}"));
+        var status = new IpcUpdateStatus
+        {
+            Stage = ok ? IpcUpdateStage.Done : IpcUpdateStage.Failed,
+            Version = v,
+            Error = ok ? null : (result.Message.Length > 0 ? result.Message : Loc.T("raison inconnue", "unknown reason"))
+        };
+        lock (_updateLock)
+        {
+            _restartResult = status;
+            _restartResultUtc = DateTime.UtcNow;
+        }
+        PublishUpdate(status);
+    }
+
+    // Étape à envoyer à une application qui se connecte : mise à jour en cours, ou résultat de celle qui vient de
+    // redémarrer le service (les applications relancées l'affichent)
+    private IpcUpdateStatus? CurrentUpdateStatus()
+    {
+        lock (_updateLock)
+        {
+            if (_updateRunning) return _updateStatus;
+            return _restartResult is not null && DateTime.UtcNow - _restartResultUtc < InstalledUpdate.ResultLifetime ? _restartResult : null;
+        }
+    }
+
     // ---------------------------------------------------------------- tests
 
     // caller : compte seul destinataire du journal du test (test IKE : profil et serveur de ce compte)
     private async Task<bool> RunTestAsync(IpcRequest r, Func<Task> test, string? caller = null)
     {
-        if (AnyActive || !await _commandLock.WaitAsync(0))
+        if (AnyActive || _updateApplying || !await _commandLock.WaitAsync(0))
         {
             r.Wipe();
             Log(Loc.T("Test ignoré : une connexion ou un autre test est en cours", "Test ignored: a connection or another test is running"), caller: caller);

@@ -93,7 +93,9 @@ public static class IpcProtocol
 // Sous Windows, l'application garde les connexions dans le coffre de l'utilisateur et envoie les secrets.
 // ExportProfile / ImportBundle : service Linux seulement (export/import du format maison .fvpn, qui
 // contient les secrets — gardés par le service). Sous Windows l'application s'en charge elle-même.
-public enum IpcCommand { Status, Connect, Disconnect, DisconnectAll, TestIke, TestTun, ListProfiles, SaveProfile, DeleteProfile, ImportProfile, ExportProfile, ImportBundle, TrustServer }
+// InstallUpdate / CancelUpdate : service Windows installé seulement (mise à jour par le service, voir InstalledUpdate).
+// Aucun paramètre : le service relit lui-même la dernière publication (jamais une version ni un lien venus de l'application).
+public enum IpcCommand { Status, Connect, Disconnect, DisconnectAll, TestIke, TestTun, ListProfiles, SaveProfile, DeleteProfile, ImportProfile, ExportProfile, ImportBundle, TrustServer, InstallUpdate, CancelUpdate }
 
 // Application -> service
 public sealed class IpcRequest
@@ -120,7 +122,7 @@ public sealed class IpcRequest
     }
 }
 
-public enum IpcEventKind { Status, Log, Profiles, Result }
+public enum IpcEventKind { Status, Log, Profiles, Result, Update }
 
 // Service -> application
 public sealed class IpcEvent
@@ -135,6 +137,22 @@ public sealed class IpcEvent
     public bool Ok { get; set; }
     public List<string>? Errors { get; set; }
     public byte[]? Blob { get; set; }                 // Result d'un ExportProfile : contenu chiffré du fichier .fvpn
+    public IpcUpdateStatus? Update { get; set; }      // Update : étape de la mise à jour faite par le service
+}
+
+// Étapes d'une mise à jour faite par le service :
+//  Checking → Downloading → Verifying → Extracting → Applying (connexions coupées, le service va s'arrêter et
+//  revenir en nouvelle version : les applications se relancent) ; Failed (refus ou échec, Error) ;
+//  Done (envoyé par le service redémarré : mise à jour installée).
+public enum IpcUpdateStage { Checking, Downloading, Verifying, Extracting, Applying, Done, Failed }
+
+public sealed class IpcUpdateStatus
+{
+    public IpcUpdateStage Stage { get; set; }
+    public string? Version { get; set; }   // version installée (ou visée)
+    public long Done { get; set; }         // Downloading : octets reçus
+    public long Total { get; set; }        // Downloading : taille du fichier
+    public string? Error { get; set; }     // Failed : raison, prête à afficher
 }
 
 // Instantané de toutes les connexions, envoyé à chaque changement et toutes les secondes s'il y en a une active

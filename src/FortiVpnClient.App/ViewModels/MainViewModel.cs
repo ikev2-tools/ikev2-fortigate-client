@@ -32,8 +32,12 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     // Notification à afficher près de l'horloge : titre, texte, erreur ?
     public event Action<string, string, bool>? Notify;
 
+    // Version installée : étapes de la mise à jour faite par le service (fil de l'interface)
+    public event Action<IpcUpdateStatus>? ServiceUpdateReceived;
+
     public MainViewModel()
     {
+        _client.UpdateReceived += u => OnUi(() => ServiceUpdateReceived?.Invoke(u));
         _client.StatusReceived += s => OnUi(() => ApplyStatus(s));
         _client.LogReceived += line => OnUi(() => AppendLog(line));
         _client.ServiceAvailabilityChanged += available => OnUi(() =>
@@ -364,6 +368,11 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
         if (!await _client.SendAsync(new IpcRequest { Command = IpcCommand.TrustServer, ProfileId = target }))
             AddLog(Tr.T("ServiceUnreachableCmd"));
     }
+
+    // Version installée : demande au service d'installer la dernière version (il la cherche et la vérifie lui-même)
+    public Task<bool> RequestServiceUpdateAsync() => _client.SendAsync(new IpcRequest { Command = IpcCommand.InstallUpdate });
+
+    public Task<bool> CancelServiceUpdateAsync() => _client.SendAsync(new IpcRequest { Command = IpcCommand.CancelUpdate });
 
     public async Task DisconnectAllAsync()
     {

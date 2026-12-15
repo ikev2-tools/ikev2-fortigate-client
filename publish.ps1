@@ -22,6 +22,9 @@ $portable = Join-Path $dist 'portable'
 # Version unique : celle de l'application (src\FortiVpnClient.App\FortiVpnClient.App.csproj)
 $version = ([xml](Get-Content (Join-Path $root 'src\FortiVpnClient.App\FortiVpnClient.App.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw "Version introuvable dans FortiVpnClient.App.csproj" }
+# Le service vérifie, avant une mise à jour intégrée, que l'application ET le service téléchargés portent la version publiée
+$serviceVersion = ([xml](Get-Content (Join-Path $root 'src\FortiVpnClient.Service\FortiVpnClient.Service.csproj'))).Project.PropertyGroup.Version | Where-Object { $_ } | Select-Object -First 1
+if ($serviceVersion -ne $version) { throw "Version du service ($serviceVersion) différente de celle de l'application ($version) : FortiVpnClient.Service.csproj à mettre à jour." }
 
 Write-Host "Tests..." -ForegroundColor Magenta
 dotnet test (Join-Path $root 'FortiVpnClient.sln') -c Release --nologo -v quiet

@@ -79,7 +79,9 @@ public partial class App : Application
 
         // Mode portable : pas de service installé, l'application fait elle-même le travail admin
         // « --ui-only » (développement, aperçus) : interface seule, sans moteur ni élévation ; rien ne peut se connecter
-        IsPortable = !ServiceInstalled() && !e.Args.Contains("--ui-only");
+        bool uiOnly = e.Args.Contains("--ui-only");
+        IsPortable = !ServiceInstalled() && !uiOnly;
+        IsServiceMode = !IsPortable && !uiOnly;
         if (IsPortable)
         {
             if (!IsElevated())
@@ -114,6 +116,7 @@ public partial class App : Application
         Updates = new UpdateMonitor(Settings, Settings.Save);
 
         _vm = new MainViewModel();
+        _vm.ServiceUpdateReceived += OnServiceUpdate;
         _window = new MainWindow(_vm, this);
         _tray = new TrayIcon(_vm, ShowMainWindow, QuitAsync);
         Updates.Notify += (title, text) =>
@@ -128,6 +131,17 @@ public partial class App : Application
 
         if (e.Args.Contains("--updated"))
             _vm.AddLog(Tr.F("UpdateInstalled", UpdateMonitor.CurrentVersionText));
+
+        // Relancée après une mise à jour par le service : succès si cette instance est la version visée,
+        // sinon la raison arrivera avec le résultat envoyé par le service (OnServiceUpdate)
+        var after = e.Args.FirstOrDefault(a => a.StartsWith("--after-update=", StringComparison.Ordinal));
+        if (after is not null && UpdateChecker.ParseTag(after["--after-update=".Length..]) is { } target)
+        {
+            if (!UpdateChecker.IsNewer(target, UpdateMonitor.CurrentVersion))
+                _vm.AddLog(Tr.F("UpdateInstalled", UpdateMonitor.CurrentVersionText));
+            else
+                _awaitingUpdateResult = target;
+        }
 
         if (!e.Args.Contains("--tray"))
             ShowMainWindow();
@@ -206,7 +220,7 @@ public partial class App : Application
 
     private static bool ServiceInstalled()
     {
-        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\FortiVpnClientService");
+        using var key = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\" + InstalledUpdate.ServiceName);
         return key is not null;
     }
 
@@ -284,13 +298,18 @@ public partial class App : Application
         await StopAndExitAsync(null);
     }
 
-    // ---------------------------------------------------------------- installation des mises à jour (portable)
+    // ---------------------------------------------------------------- installation des mises à jour
 
     private UpdateInstallWindow? _updateWindow;
 
-    // Installation intégrée : seulement en version portable (en version installée, le service et les fichiers
-    // de Program Files sont mis à jour par install.ps1 ; l'utilisateur ouvre la page de la version)
-    public bool CanInstallUpdates => IsPortable;
+    // true : version installée (service Windows), l'application le pilote sans droits admin
+    public bool IsServiceMode { get; private set; }
+
+    // Installation intégrée :
+    //  - version portable : l'application (en administrateur) télécharge et remplace ses propres fichiers ;
+    //  - version installée : le service (compte Système) télécharge, vérifie et remplace les fichiers de
+    //    Program Files, puis redémarre ; l'application se relance ensuite toute seule (OnServiceUpdate).
+    public bool CanInstallUpdates => IsPortable || IsServiceMode;
 
     public bool HasActiveVpn => _vm?.AnyActive == true;
 
@@ -355,6 +374,142 @@ public partial class App : Application
             psi.ArgumentList.Add("--home=" + UserHome);
             psi.ArgumentList.Add("--wait-pid=" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
             psi.ArgumentList.Add("--updated");
+            using var _ = Process.Start(psi);
+        }
+        catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
+        {
+            MessageBox.Show(Tr.F("UpdateRestartFailed", ex.Message), AppInfo.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    // ---------------------------------------------------------------- mise à jour par le service (version installée)
+
+    private const string ServiceName = InstalledUpdate.ServiceName;
+    private static readonly TimeSpan ServiceStopWait = TimeSpan.FromMinutes(2);
+    private static readonly TimeSpan ServiceBackWait = TimeSpan.FromMinutes(3);
+    private static readonly TimeSpan ServiceSettle = TimeSpan.FromSeconds(8);
+
+    private bool _serviceUpdateRestarting;
+    private CancellationTokenSource? _serviceUpdateWait;
+    private Version? _awaitingUpdateResult;   // relancée après une mise à jour qui n'a pas abouti : on attend la raison
+
+    // Étapes envoyées par le service à toutes les applications (fil de l'interface)
+    public event Action<IpcUpdateStatus>? ServiceUpdateReceived;
+
+    public Task<bool> RequestServiceUpdateAsync() => _vm?.RequestServiceUpdateAsync() ?? Task.FromResult(false);
+    public Task<bool> CancelServiceUpdateAsync() => _vm?.CancelServiceUpdateAsync() ?? Task.FromResult(false);
+
+    private void OnServiceUpdate(IpcUpdateStatus s)
+    {
+        if (!IsServiceMode || _quitting) return;
+        switch (s.Stage)
+        {
+            case IpcUpdateStage.Applying when !_serviceUpdateRestarting:
+                // Le service va s'arrêter puis revenir en nouvelle version : cette application se relancera
+                // (ses fichiers sont remplacés aussi), quelle que soit l'instance qui a demandé la mise à jour
+                _serviceUpdateRestarting = true;
+                _vm?.AddLog(Tr.F("UpdateServiceApplyingLog", s.Version ?? "?"));
+                _ = RestartAfterServiceUpdateAsync(s.Version);
+                break;
+
+            case IpcUpdateStage.Failed when _serviceUpdateRestarting:
+                // L'assistant a échoué sans arrêter le service : rien n'a changé, pas de relance
+                _serviceUpdateWait?.Cancel();
+                _serviceUpdateRestarting = false;
+                break;
+
+            case IpcUpdateStage.Failed when _awaitingUpdateResult is not null:
+                _awaitingUpdateResult = null;
+                Dispatcher.BeginInvoke(() =>
+                {
+                    var answer = MessageBox.Show(Tr.F("UpdateServiceFailedAfterRestart", s.Version ?? "?", s.Error ?? "?"),
+                        AppInfo.DisplayName, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No);
+                    if (answer == MessageBoxResult.Yes) Updates.OpenReleasePage();
+                });
+                break;
+
+            case IpcUpdateStage.Done when _awaitingUpdateResult is not null:
+                _awaitingUpdateResult = null;
+                break;
+        }
+        ServiceUpdateReceived?.Invoke(s);
+    }
+
+    // Attend que le service s'arrête puis revienne (et reste démarré quelques secondes : l'assistant peut encore
+    // revenir à l'ancienne version), puis relance l'application depuis Program Files avec ses nouveaux fichiers.
+    // L'application tourne sans droits dans la session de l'utilisateur : c'est elle qui se relance, pas l'assistant.
+    private async Task RestartAfterServiceUpdateAsync(string? version)
+    {
+        var wait = _serviceUpdateWait = new CancellationTokenSource();
+        bool back = false;
+        try
+        {
+            using var sc = new System.ServiceProcess.ServiceController(ServiceName);
+            var start = DateTime.UtcNow;
+            DateTime? stoppedAt = null, runningSince = null;
+            while (true)
+            {
+                await Task.Delay(500, wait.Token);
+                bool running;
+                try
+                {
+                    sc.Refresh();
+                    running = sc.Status == System.ServiceProcess.ServiceControllerStatus.Running;
+                }
+                catch (Exception ex) when (ex is InvalidOperationException or Win32Exception) { running = false; }
+
+                var now = DateTime.UtcNow;
+                if (stoppedAt is null)
+                {
+                    // Service arrêté (ou canal perdu : processus du service terminé)
+                    if (!running || _vm?.ServiceAvailable == false) stoppedAt = now;
+                    else if (now - start > ServiceStopWait) break;
+                    continue;
+                }
+                if (!running)
+                {
+                    runningSince = null;
+                    if (now - stoppedAt > ServiceBackWait) break;
+                    continue;
+                }
+                runningSince ??= now;
+                if (now - runningSince >= ServiceSettle)
+                {
+                    back = true;
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) { return; }   // échec annoncé par le service : rien n'a changé
+        finally
+        {
+            if (ReferenceEquals(_serviceUpdateWait, wait)) _serviceUpdateWait = null;
+            wait.Dispose();
+        }
+
+        if (_quitting) return;
+        if (!back)
+            MessageBox.Show(Tr.T("UpdateServiceNotBack"), AppInfo.DisplayName, MessageBoxButton.OK, MessageBoxImage.Warning);
+        // Relance dans tous les cas : la nouvelle instance utilise les fichiers en place et rejoint le service
+        bool hidden = _window is null || !_window.IsVisible;
+        await StopAndExitAsync(() => StartInstalledInstance(version, hidden));
+    }
+
+    private void StartInstalledInstance(string? version, bool tray)
+    {
+        try
+        {
+            // Dossier de départ de cette instance (Program Files\FortiVpnClient) : l'exécutable y a été remplacé
+            string exe = Path.Combine(AppContext.BaseDirectory, UpdateInstaller.ExeName);
+            var psi = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exe)!
+            };
+            psi.ArgumentList.Add("--wait-pid=" + Environment.ProcessId.ToString(CultureInfo.InvariantCulture));
+            if (UpdateChecker.ParseTag(version) is { } v)
+                psi.ArgumentList.Add("--after-update=" + v.ToString(3));
+            if (tray) psi.ArgumentList.Add("--tray");
             using var _ = Process.Start(psi);
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)

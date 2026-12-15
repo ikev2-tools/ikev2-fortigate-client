@@ -17,6 +17,10 @@ public sealed record ReleaseAsset(string Name, string Url, long Size);
 
 public enum UpdateStage { Downloading, Verifying, Extracting, Installing }
 
+// Paquet à installer : version portable (application seule, archive plate) ou version installée
+// (application + service Windows : zip du dossier « installable », voir release.ps1)
+public enum UpdatePackage { Portable, Installer }
+
 public sealed record UpdateProgress(UpdateStage Stage, long Done, long Total);
 
 // Échec de la mise à jour : message FR/EN prêt à afficher
@@ -52,17 +56,26 @@ public sealed class PreparedUpdate : IDisposable
 //  4. remplacement par renommage dans le dossier de l'application : chaque fichier existant devient « <nom>.old »
 //     (possible même pour l'exécutable en cours), le nouveau prend sa place ; en cas d'échec tout est remis en place.
 // Les « .old » restants sont supprimés au démarrage suivant (CleanupLeftovers).
+// Version installée (UpdatePackage.Installer) : même chemin, mais c'est le service (compte Système) qui télécharge
+// et vérifie le zip de la version installable, puis un assistant (InstalledUpdate, UpdateApplier) remplace les fichiers.
 public static class UpdateInstaller
 {
     public const string ExeName = "FortiVpnClient.exe";
+    public const string ServiceExeName = "FortiVpnClient.Service.exe";
+    public const string WintunName = "wintun.dll";
+    public const string InstallScriptName = "install.ps1";
     public const string SumsName = "SHA256SUMS.txt";
     public const long MaxPackageBytes = 300L * 1024 * 1024;
     public const long MaxSumsBytes = 64 * 1024;
     public const long MaxExtractedBytes = 600L * 1024 * 1024;
     public const int MaxEntries = 64;
+    public const int MaxInstallerEntries = 256;
+    private const int MaxDepth = 8;
     private const int MaxRedirects = 5;
     private const string OldSuffix = ".old";
     private const string NewSuffix = ".new";
+    private const string RollbackSuffix = ".rollback";   // nouveau fichier écarté lors d'un retour arrière
+    private static readonly string[] LeftoverSuffixes = { OldSuffix, NewSuffix, RollbackSuffix };
     private static readonly TimeSpan StallTimeout = TimeSpan.FromSeconds(60);
     private static readonly TimeSpan TotalTimeout = TimeSpan.FromMinutes(20);
 
@@ -81,6 +94,12 @@ public static class UpdateInstaller
 
     // Nom exact de la version portable Windows dans une publication (voir release.ps1)
     public static string PortableAssetName(Version v) => $"FortiVpnClient-{v.ToString(3)}-windows-portable.zip";
+
+    // Nom exact de la version installable Windows (zip du dossier dist\windows\installable, voir release.ps1)
+    public static string InstallerAssetName(Version v) => $"FortiVpnClient-{v.ToString(3)}-windows-installer.zip";
+
+    public static string PackageAssetName(UpdatePackage kind, Version v) =>
+        kind == UpdatePackage.Installer ? InstallerAssetName(v) : PortableAssetName(v);
 
     // Lien de téléchargement attendu pour un fichier de la publication « tag »
     public static string ExpectedDownloadUrl(string tag, string name) =>
@@ -105,12 +124,12 @@ public static class UpdateInstaller
         return list;
     }
 
-    // Zip portable et SHA256SUMS.txt de la publication : noms exacts, liens exacts vers ce dépôt, tailles plausibles.
-    // null si l'un des deux manque ou ne convient pas.
-    public static (ReleaseAsset Package, ReleaseAsset Sums)? SelectAssets(UpdateInfo info)
+    // Zip (portable ou installable) et SHA256SUMS.txt de la publication : noms exacts, liens exacts vers ce dépôt,
+    // tailles plausibles. null si l'un des deux manque ou ne convient pas.
+    public static (ReleaseAsset Package, ReleaseAsset Sums)? SelectAssets(UpdateInfo info, UpdatePackage kind = UpdatePackage.Portable)
     {
         if (info.Tag is null || info.Assets is null) return null;
-        var package = Find(info, PortableAssetName(info.Latest), MaxPackageBytes);
+        var package = Find(info, PackageAssetName(kind, info.Latest), MaxPackageBytes);
         var sums = Find(info, SumsName, MaxSumsBytes);
         return package is null || sums is null ? null : (package, sums);
 
@@ -170,7 +189,7 @@ public static class UpdateInstaller
     {
         if (name is null || !SafeName.IsMatch(name)) return false;
         if (name.Contains("..", StringComparison.Ordinal) || name.EndsWith('.')) return false;
-        if (name.EndsWith(OldSuffix, StringComparison.OrdinalIgnoreCase) || name.EndsWith(NewSuffix, StringComparison.OrdinalIgnoreCase)) return false;
+        if (LeftoverSuffixes.Any(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase))) return false;
         string stem = name.Split('.')[0];
         return !ReservedNames.Contains(stem);
     }
@@ -242,16 +261,20 @@ public static class UpdateInstaller
 
     // ------------------------------------------------------------------ préparation (téléchargement + vérifications)
 
-    // Télécharge, vérifie et décompresse la version portable. Rien n'est modifié dans le dossier de l'application.
+    // Télécharge, vérifie et décompresse la version portable (ou, pour le service, la version installable).
+    // Rien n'est modifié dans le dossier de l'application.
     // Lève UpdateInstallException (message FR/EN) ou OperationCanceledException (annulation).
-    public static async Task<PreparedUpdate> PrepareAsync(UpdateInfo info, IProgress<UpdateProgress>? progress, CancellationToken cancel)
+    public static async Task<PreparedUpdate> PrepareAsync(UpdateInfo info, IProgress<UpdateProgress>? progress, CancellationToken cancel,
+        UpdatePackage kind = UpdatePackage.Portable)
     {
         if (!info.IsNewer)
             throw new UpdateInstallException(Loc.T("cette version n'est pas plus récente", "this version is not newer"));
-        var (package, sums) = SelectAssets(info)
-            ?? throw new UpdateInstallException(Loc.T(
-                "la publication ne contient pas la version portable pour Windows ou son fichier d'empreintes (SHA256SUMS.txt)",
-                "the release does not contain the Windows portable version or its checksum file (SHA256SUMS.txt)"));
+        var (package, sums) = SelectAssets(info, kind)
+            ?? throw new UpdateInstallException(kind == UpdatePackage.Installer
+                ? Loc.T("la publication ne contient pas la version installable pour Windows ou son fichier d'empreintes (SHA256SUMS.txt)",
+                        "the release does not contain the Windows installable version or its checksum file (SHA256SUMS.txt)")
+                : Loc.T("la publication ne contient pas la version portable pour Windows ou son fichier d'empreintes (SHA256SUMS.txt)",
+                        "the release does not contain the Windows portable version or its checksum file (SHA256SUMS.txt)"));
 
         string staging = CreateStagingDirectory();
         try
@@ -290,8 +313,8 @@ public static class UpdateInstaller
                 progress?.Report(new UpdateProgress(UpdateStage.Extracting, 0, 0));
                 string filesDir = Path.Combine(staging, "files");
                 Directory.CreateDirectory(filesDir);
-                var files = ExtractFlat(zipPath, filesDir);
-                VerifyExtracted(filesDir, info.Latest);
+                var files = kind == UpdatePackage.Installer ? ExtractInstaller(zipPath, filesDir) : ExtractFlat(zipPath, filesDir);
+                VerifyExtracted(filesDir, info.Latest, kind);
                 return new PreparedUpdate(info.Latest, staging, filesDir, files);
             }
             catch (OperationCanceledException) when (!cancel.IsCancellationRequested)
@@ -317,33 +340,75 @@ public static class UpdateInstaller
     // Décompresse une archive plate : uniquement des fichiers à la racine avec un nom simple, sans doublon,
     // taille totale plafonnée (comptée sur les octets réellement décompressés). FortiVpnClient.exe obligatoire.
     // Renvoie les noms des fichiers dans l'ordre de l'archive.
-    public static IReadOnlyList<string> ExtractFlat(string zipPath, string destinationDir)
+    public static IReadOnlyList<string> ExtractFlat(string zipPath, string destinationDir) =>
+        Extract(zipPath, destinationDir, allowFolders: false, MaxEntries, new[] { ExeName }, skip: null);
+
+    // Décompresse le zip de la version installable (dossier « installable » : application, service, wintun.dll,
+    // install.ps1). Comme install.ps1, seuls les fichiers à la racine sont installés : des sous-dossiers sont tolérés
+    // (chaque partie du chemin doit être un nom simple : jamais de chemin absolu, de lecteur, de « .. », de flux « : »
+    // ni de nom réservé) mais ne sont pas décompressés ; install.ps1 non plus. FortiVpnClient.exe,
+    // FortiVpnClient.Service.exe et wintun.dll obligatoires. Renvoie les fichiers à installer, dans l'ordre de l'archive.
+    public static IReadOnlyList<string> ExtractInstaller(string zipPath, string destinationDir) =>
+        Extract(zipPath, destinationDir, allowFolders: true, MaxInstallerEntries,
+            new[] { ExeName, ServiceExeName, WintunName }, skip: InstallScriptName);
+
+    // Chemin d'un élément d'archive (« / » ou « \ » comme séparateur) découpé en parties, toutes des noms simples ;
+    // null si refusé. Dossier (nom terminé par un séparateur) : isFolder = true.
+    public static string[]? SplitEntryPath(string? fullName, out bool isFolder)
+    {
+        isFolder = false;
+        if (string.IsNullOrEmpty(fullName) || fullName.Length > 1024) return null;
+        string path = fullName.Replace('\\', '/');
+        if (path.EndsWith('/'))
+        {
+            isFolder = true;
+            path = path[..^1];
+        }
+        string[] parts = path.Split('/');
+        if (parts.Length > MaxDepth) return null;
+        foreach (string part in parts)
+            if (!IsSafeEntryName(part)) return null;   // vide (« /x », « a//b »), « .. », « C: », « x:flux », nom réservé…
+        return parts;
+    }
+
+    private static IReadOnlyList<string> Extract(string zipPath, string destinationDir, bool allowFolders, int maxEntries,
+        string[] required, string? skip)
     {
         string dest = Path.GetFullPath(destinationDir);
         using var zip = ZipFile.OpenRead(zipPath);
-        if (zip.Entries.Count == 0 || zip.Entries.Count > MaxEntries)
+        if (zip.Entries.Count == 0 || zip.Entries.Count > maxEntries)
             throw new UpdateInstallException(Loc.T("archive vide ou trop grande", "empty or oversized archive"));
 
         var names = new List<string>();
+        var toExtract = new List<(ZipArchiveEntry Entry, string Name)>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var entry in zip.Entries)
         {
             string name = entry.FullName;
-            if (!IsSafeEntryName(name))
+            bool isFolder = false;
+            string[]? parts = allowFolders ? SplitEntryPath(name, out isFolder)
+                : IsSafeEntryName(name) ? new[] { name } : null;
+            if (parts is null)
                 throw new UpdateInstallException(Loc.T($"élément refusé dans l'archive : « {Printable(name)} »",
                                                        $"entry refused in the archive: \"{Printable(name)}\""));
-            if (!seen.Add(name))
-                throw new UpdateInstallException(Loc.T($"élément en double dans l'archive : « {name} »", $"duplicate entry in the archive: \"{name}\""));
-            names.Add(name);
+            if (!seen.Add(string.Join('/', parts) + (isFolder ? "/" : "")))
+                throw new UpdateInstallException(Loc.T($"élément en double dans l'archive : « {Printable(name)} »",
+                                                       $"duplicate entry in the archive: \"{Printable(name)}\""));
+            // Dossiers et fichiers de sous-dossiers : vérifiés mais pas installés (comme install.ps1)
+            if (isFolder || parts.Length > 1) continue;
+            if (skip is not null && string.Equals(parts[0], skip, StringComparison.OrdinalIgnoreCase)) continue;
+            names.Add(parts[0]);
+            toExtract.Add((entry, parts[0]));
         }
-        if (!seen.Contains(ExeName))
-            throw new UpdateInstallException(Loc.T($"{ExeName} absent de l'archive", $"{ExeName} missing from the archive"));
+        foreach (string r in required)
+            if (!names.Contains(r, StringComparer.OrdinalIgnoreCase))
+                throw new UpdateInstallException(Loc.T($"{r} absent de l'archive", $"{r} missing from the archive"));
 
         long budget = MaxExtractedBytes;
         var buffer = new byte[81920];
-        foreach (var entry in zip.Entries)
+        foreach (var (entry, name) in toExtract)
         {
-            string target = Path.GetFullPath(Path.Combine(dest, entry.FullName));
+            string target = Path.GetFullPath(Path.Combine(dest, name));
             if (!string.Equals(Path.GetDirectoryName(target), dest.TrimEnd(Path.DirectorySeparatorChar), StringComparison.OrdinalIgnoreCase))
                 throw new UpdateInstallException(Loc.T("chemin refusé dans l'archive", "path refused in the archive"));
             if (entry.Length > budget)
@@ -363,7 +428,26 @@ public static class UpdateInstaller
         return names;
     }
 
-    private static string Printable(string s)
+    // Fichiers à installer depuis un dossier décompressé : fichiers à la racine, noms simples, sans install.ps1.
+    // L'assistant de mise à jour relit ainsi la liste dans le dossier protégé, au lieu de la recevoir en argument.
+    public static IReadOnlyList<string> ListInstallableFiles(string filesDir)
+    {
+        var names = new List<string>();
+        foreach (string path in Directory.EnumerateFiles(filesDir))
+        {
+            string name = Path.GetFileName(path);
+            if (string.Equals(name, InstallScriptName, StringComparison.OrdinalIgnoreCase)) continue;
+            if (!IsSafeEntryName(name))
+                throw new UpdateInstallException(Loc.T($"nom de fichier refusé : « {Printable(name)} »", $"file name refused: \"{Printable(name)}\""));
+            if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+                throw new UpdateInstallException(Loc.T($"lien refusé : « {name} »", $"link refused: \"{name}\""));
+            names.Add(name);
+        }
+        names.Sort(StringComparer.OrdinalIgnoreCase);
+        return names;
+    }
+
+    internal static string Printable(string s)
     {
         var sb = new StringBuilder();
         foreach (char c in s.Length > 80 ? s[..80] : s)
@@ -371,20 +455,31 @@ public static class UpdateInstaller
         return sb.ToString();
     }
 
-    // Windows : version du programme téléchargé = version annoncée ; wintun.dll signée par WireGuard LLC
-    private static void VerifyExtracted(string filesDir, Version expected)
+    // Windows : version des programmes téléchargés = version annoncée ; wintun.dll signée par WireGuard LLC
+    // (obligatoire dans la version installable : elle est chargée par le service, compte Système)
+    internal static void VerifyExtracted(string filesDir, Version expected, UpdatePackage kind = UpdatePackage.Portable)
     {
         if (!OperatingSystem.IsWindows()) return;
 
-        var vi = FileVersionInfo.GetVersionInfo(Path.Combine(filesDir, ExeName));
-        if (vi.FileMajorPart != expected.Major || vi.FileMinorPart != expected.Minor || vi.FileBuildPart != expected.Build)
-            throw new UpdateInstallException(Loc.T(
-                $"le programme téléchargé est en version {vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart} au lieu de {expected.ToString(3)}",
-                $"the downloaded program is version {vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart} instead of {expected.ToString(3)}"));
+        VerifyFileVersion(Path.Combine(filesDir, ExeName), expected);
+        if (kind == UpdatePackage.Installer)
+            VerifyFileVersion(Path.Combine(filesDir, ServiceExeName), expected);
 
-        string wintun = Path.Combine(filesDir, "wintun.dll");
+        string wintun = Path.Combine(filesDir, WintunName);
+        if (kind == UpdatePackage.Installer && !File.Exists(wintun))
+            throw new UpdateInstallException(Loc.T($"{WintunName} absent de l'archive", $"{WintunName} missing from the archive"));
         if (File.Exists(wintun) && WintunLoader.Verify(wintun) is { } problem)
             throw new UpdateInstallException(Loc.T($"wintun.dll refusée : {problem}", $"wintun.dll refused: {problem}"));
+    }
+
+    // Version de fichier (majeur.mineur.correctif) d'un programme = version attendue
+    internal static void VerifyFileVersion(string path, Version expected)
+    {
+        var vi = FileVersionInfo.GetVersionInfo(path);
+        if (vi.FileMajorPart != expected.Major || vi.FileMinorPart != expected.Minor || vi.FileBuildPart != expected.Build)
+            throw new UpdateInstallException(Loc.T(
+                $"{Path.GetFileName(path)} est en version {vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart} au lieu de {expected.ToString(3)}",
+                $"{Path.GetFileName(path)} is version {vi.FileMajorPart}.{vi.FileMinorPart}.{vi.FileBuildPart} instead of {expected.ToString(3)}"));
     }
 
     // ------------------------------------------------------------------ installation
@@ -398,7 +493,13 @@ public static class UpdateInstaller
     //  2. pour chaque fichier : l'ancien est renommé « <nom>.old » (l'ancien .old supprimé d'abord), puis le .new prend
     //     son nom. Un exécutable ou une DLL en cours d'utilisation peut être renommé sous Windows.
     // En cas d'échec, tout est remis en place et UpdateInstallException indique la raison.
-    public static void InstallFiles(string sourceDir, string targetDir, IReadOnlyList<string> files)
+    // Anciens fichiers supprimés ensuite quand c'est possible.
+    public static void InstallFiles(string sourceDir, string targetDir, IReadOnlyList<string> files) =>
+        SwapIn(sourceDir, targetDir, files).Commit();
+
+    // Comme InstallFiles, mais les anciens fichiers restent en « .old » : FileSwap.Rollback() remet l'ancienne version
+    // (version installée : si le service mis à jour ne démarre pas), FileSwap.Commit() supprime les « .old ».
+    public static FileSwap SwapIn(string sourceDir, string targetDir, IReadOnlyList<string> files)
     {
         foreach (string name in files)
             if (!IsSafeEntryName(name))
@@ -444,20 +545,7 @@ public static class UpdateInstaller
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             string failed = steps.Count > 0 ? Path.GetFileName(steps[^1].Target) : "?";
-            var failures = new List<string>();
-            for (int i = steps.Count - 1; i >= 0; i--)
-            {
-                var s = steps[i];
-                try
-                {
-                    if (s.MovedNew) File.Delete(s.Target);
-                    if (s.MovedOld) File.Move(s.Old, s.Target, overwrite: true);
-                }
-                catch (Exception r) when (r is IOException or UnauthorizedAccessException)
-                {
-                    failures.Add($"{Path.GetFileName(s.Target)} ({r.Message})");
-                }
-            }
+            var failures = Restore(steps);
             foreach (string tmp in staged) TryDeleteFile(tmp);
 
             throw new UpdateInstallException(failures.Count == 0
@@ -466,23 +554,89 @@ public static class UpdateInstaller
                 : Loc.T($"remplacement de {failed} impossible ({ex.Message}) ; restauration incomplète : {string.Join(", ", failures)}. Les anciens fichiers sont en « .old » dans {targetDir}.",
                         $"cannot replace {failed} ({ex.Message}); incomplete restore: {string.Join(", ", failures)}. The old files are kept as \".old\" in {targetDir}."), ex);
         }
-
-        // Anciens fichiers libres (pas l'exécutable en cours ni les DLL chargées) : supprimés tout de suite
-        foreach (var s in steps)
-            if (s.MovedOld) TryDeleteFile(s.Old);
+        return new FileSwap(steps, targetDir);
     }
 
-    private sealed class SwapStep(string target)
+    // Remet les anciens fichiers, dans l'ordre inverse. Le nouveau fichier est d'abord écarté par renommage
+    // (« .rollback », supprimé si possible) : cela marche même s'il est en cours d'exécution, contrairement à
+    // un remplacement direct. Renvoie les fichiers qui n'ont pas pu être remis.
+    private static List<string> Restore(List<SwapStep> steps)
+    {
+        var failures = new List<string>();
+        for (int i = steps.Count - 1; i >= 0; i--)
+        {
+            var s = steps[i];
+            try
+            {
+                if (s.MovedNew)
+                {
+                    if (File.Exists(s.Rollback)) File.Delete(s.Rollback);
+                    File.Move(s.Target, s.Rollback);
+                    s.MovedNew = false;
+                    TryDeleteFile(s.Rollback);
+                }
+                if (s.MovedOld)
+                {
+                    File.Move(s.Old, s.Target);
+                    s.MovedOld = false;
+                }
+            }
+            catch (Exception r) when (r is IOException or UnauthorizedAccessException)
+            {
+                failures.Add($"{Path.GetFileName(s.Target)} ({r.Message})");
+            }
+        }
+        return failures;
+    }
+
+    internal sealed class SwapStep(string target)
     {
         public string Target { get; } = target;
         public string Old { get; } = target + OldSuffix;
         public string New { get; } = target + NewSuffix;
+        public string Rollback { get; } = target + RollbackSuffix;
         public bool MovedOld { get; set; }
         public bool MovedNew { get; set; }
     }
 
-    // Au démarrage : supprime les « <nom>.old » / « <nom>.new » laissés par une mise à jour (seulement si <nom> existe
-    // et est un nom de fichier simple). Fichiers encore verrouillés ignorés ; jamais d'exception.
+    // Fichiers échangés (SwapIn) : à valider (Commit) ou à annuler (Rollback), une seule fois
+    public sealed class FileSwap
+    {
+        private readonly List<SwapStep> _steps;
+        private readonly string _targetDir;
+        private bool _done;
+
+        internal FileSwap(List<SwapStep> steps, string targetDir)
+        {
+            _steps = steps;
+            _targetDir = targetDir;
+        }
+
+        // Anciens fichiers libres (pas un exécutable en cours ni une DLL chargée) : supprimés tout de suite ;
+        // les autres restent en « .old » jusqu'au nettoyage suivant (CleanupLeftovers)
+        public void Commit()
+        {
+            if (_done) return;
+            _done = true;
+            foreach (var s in _steps)
+                if (s.MovedOld) TryDeleteFile(s.Old);
+        }
+
+        // Remet l'ancienne version. UpdateInstallException si un fichier n'a pas pu être remis.
+        public void Rollback()
+        {
+            if (_done) throw new InvalidOperationException("already committed or rolled back");
+            _done = true;
+            var failures = Restore(_steps);
+            if (failures.Count > 0)
+                throw new UpdateInstallException(Loc.T(
+                    $"restauration incomplète : {string.Join(", ", failures)}. Les anciens fichiers sont en « .old » dans {_targetDir}.",
+                    $"incomplete restore: {string.Join(", ", failures)}. The old files are kept as \".old\" in {_targetDir}."));
+        }
+    }
+
+    // Au démarrage : supprime les « <nom>.old » / « <nom>.new » / « <nom>.rollback » laissés par une mise à jour
+    // (seulement si <nom> existe et est un nom de fichier simple). Fichiers encore verrouillés ignorés ; jamais d'exception.
     public static int CleanupLeftovers(string directory)
     {
         int deleted = 0;
@@ -491,9 +645,9 @@ public static class UpdateInstaller
             foreach (string path in Directory.EnumerateFiles(directory))
             {
                 string name = Path.GetFileName(path);
-                if (!name.EndsWith(OldSuffix, StringComparison.OrdinalIgnoreCase) && !name.EndsWith(NewSuffix, StringComparison.OrdinalIgnoreCase))
-                    continue;
-                string stem = name[..^OldSuffix.Length];
+                string? suffix = LeftoverSuffixes.FirstOrDefault(x => name.EndsWith(x, StringComparison.OrdinalIgnoreCase));
+                if (suffix is null) continue;
+                string stem = name[..^suffix.Length];
                 if (!IsSafeEntryName(stem) || !File.Exists(Path.Combine(directory, stem))) continue;
                 if (TryDeleteFile(path)) deleted++;
             }
@@ -506,9 +660,12 @@ public static class UpdateInstaller
 
     // Dossier temporaire neuf. Windows en administrateur : accès réservé à SYSTEM et aux Administrateurs (héritage coupé),
     // pour qu'un programme sans droits de la même session ne puisse pas modifier les fichiers entre vérification et installation.
+    private const string StagingPrefix = "FortiVpnClient-update-";
+    private static readonly Regex StagingName = new(@"^FortiVpnClient-update-[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
+
     internal static string CreateStagingDirectory()
     {
-        string path = Path.Combine(Path.GetTempPath(), "FortiVpnClient-update-" + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(Path.GetTempPath(), StagingPrefix + Guid.NewGuid().ToString("N"));
         if (OperatingSystem.IsWindows() && IsElevatedWindows())
             CreatePrivateDirectoryWindows(path);
         else
@@ -534,6 +691,26 @@ public static class UpdateInstaller
         new DirectoryInfo(path).Create(security);
     }
 
+    // Dossiers temporaires de mises à jour précédentes (service : l'assistant ne peut pas effacer le dossier d'où il
+    // tourne) plus vieux que minAge, dans « root » (dossier temporaire par défaut). Jamais un lien ; jamais d'exception.
+    public static int CleanupStaleStaging(TimeSpan minAge, string? root = null)
+    {
+        int deleted = 0;
+        try
+        {
+            foreach (string dir in Directory.EnumerateDirectories(root ?? Path.GetTempPath(), StagingPrefix + "*"))
+            {
+                var info = new DirectoryInfo(dir);
+                if (!StagingName.IsMatch(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (DateTime.UtcNow - info.LastWriteTimeUtc < minAge) continue;
+                TryDeleteDirectory(dir);
+                if (!Directory.Exists(dir)) deleted++;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        return deleted;
+    }
+
     internal static void TryDeleteDirectory(string path)
     {
         try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
@@ -547,7 +724,7 @@ public static class UpdateInstaller
     }
 
     // Progression transmise immédiatement (la conversion vers le fil de l'interface est faite par l'appelant)
-    private sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
+    internal sealed class InlineProgress<T>(Action<T> report) : IProgress<T>
     {
         public void Report(T value) => report(value);
     }

@@ -28,6 +28,7 @@ public sealed class VpnServiceClient : IDisposable
     public event Action<bool>? ServiceAvailabilityChanged;
     public event Action<IpcEvent>? ProfilesReceived;   // Linux : connexions du coffre du service
     public event Action<IpcEvent>? ResultReceived;     // Linux : réponse à SaveProfile / DeleteProfile
+    public event Action<IpcUpdateStatus>? UpdateReceived;   // Windows installé : étapes de la mise à jour par le service
 
     public void Start() => _ = Task.Run(() => RunAsync(_cts.Token));
 
@@ -45,7 +46,9 @@ public sealed class VpnServiceClient : IDisposable
 
                 while (!ct.IsCancellationRequested)
                 {
-                    var e = await IpcProtocol.ReadAsync<IpcEvent>(stream, ct);
+                    IpcEvent? e;
+                    try { e = await IpcProtocol.ReadAsync<IpcEvent>(stream, ct); }
+                    catch (System.Text.Json.JsonException) { continue; }   // message entier lu mais inconnu (service plus récent) : ignoré
                     if (e is null) break;
                     switch (e.Kind)
                     {
@@ -53,6 +56,7 @@ public sealed class VpnServiceClient : IDisposable
                         case IpcEventKind.Log when e.Log is not null: LogReceived?.Invoke(e.Log); break;
                         case IpcEventKind.Profiles: ProfilesReceived?.Invoke(e); break;
                         case IpcEventKind.Result: ResultReceived?.Invoke(e); break;
+                        case IpcEventKind.Update when e.Update is not null: UpdateReceived?.Invoke(e.Update); break;
                     }
                 }
             }

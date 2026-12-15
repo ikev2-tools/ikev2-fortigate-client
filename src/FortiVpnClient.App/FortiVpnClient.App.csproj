@@ -45,4 +45,9 @@
     <ProjectReference Include="..\FortiVpnClient.Core\FortiVpnClient.Core.csproj" />
   </ItemGroup>
 
+  <!-- État du service Windows (lecture seule, sans droits) : relance de l'application après une mise à jour -->
+  <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="8.0.1" />
+  </ItemGroup>
+
 </Project>
