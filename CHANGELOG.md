@@ -2,6 +2,16 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.1] - 2026-12-15
+
+### Modifié
+- **FortiGate en tunnel complet** (Phase 2 en `0.0.0.0/0` sans liste split tunnel) : la connexion n'échoue plus.
+  - Si « Réseaux distants » est rempli dans le profil, seuls ces réseaux passent par le VPN (avant, l'erreur arrivait même avec ce champ rempli).
+  - Sinon, **tout le trafic IPv4 passe par le site**, comme avec FortiClient : routes `0.0.0.0/1` et `128.0.0.0/1` sur le tunnel. L'adresse du FortiGate garde une route par ta box (retirée à la déconnexion), et les réseaux locaux restent joignables.
+  - Un avertissement s'affiche dans le journal et le bandeau. L'état de la connexion indique « Tout ton trafic passe par le site (pas de split tunnel) », sous Windows, sous Linux et dans `fortivpn status`.
+  - Un tunnel complet est refusé si une autre connexion est active, et aucune autre connexion ne démarre tant qu'il est actif.
+  - Le « Test IKE » ne lance pas le tunnel de 60 s dans ce cas.
+
 ## [1.5.0] - 2026-12-15
 
 ### Ajouté
