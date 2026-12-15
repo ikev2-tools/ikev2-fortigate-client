@@ -221,6 +221,29 @@
         <Setter Property="BorderBrush" Value="{DynamicResource Rose}"/>
     </Style>
 
+    <!-- Pastilles de la fenêtre « Couleurs » : la choisie est entourée de la couleur du texte -->
+    <Style Selector="Button.colorchip">
+        <Setter Property="Width" Value="30"/>
+        <Setter Property="Height" Value="30"/>
+        <Setter Property="Margin" Value="0,0,6,6"/>
+        <Setter Property="Padding" Value="0"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="BorderThickness" Value="2"/>
+        <Setter Property="BorderBrush" Value="Transparent"/>
+        <Setter Property="Template">
+            <ControlTemplate>
+                <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                        CornerRadius="15" Padding="2" Background="Transparent">
+                    <Border Background="{TemplateBinding Background}" CornerRadius="11"
+                            BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"/>
+                </Border>
+            </ControlTemplate>
+        </Setter>
+    </Style>
+    <Style Selector="Button.colorchip.on">
+        <Setter Property="BorderBrush" Value="{DynamicResource Ink}"/>
+    </Style>
+
     <!-- Zones de saisie -->
     <Style Selector="TextBox">
         <Setter Property="Foreground" Value="{DynamicResource Ink}"/>

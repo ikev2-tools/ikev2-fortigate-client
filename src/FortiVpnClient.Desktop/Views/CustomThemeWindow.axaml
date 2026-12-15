@@ -1,0 +1,79 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:t="using:FortiVpnClient.Desktop.Themes"
+        xmlns:l="using:FortiVpnClient.Desktop.Localization"
+        x:Class="FortiVpnClient.Desktop.Views.CustomThemeWindow"
+        Title="FortiVpnClient" Width="490" SizeToContent="Height" CanResize="False"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" Icon="/Assets/FortiVpnClient.png"
+        Background="{DynamicResource Blush}" Foreground="{DynamicResource Ink}">
+    <Window.Styles>
+        <Style Selector="Border.error">
+            <Setter Property="Background" Value="{DynamicResource ErrorBack}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ErrorBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,8,0,0"/>
+        </Style>
+    </Window.Styles>
+
+    <StackPanel Margin="24,22,24,22">
+        <!-- En-tête -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10" Spacing="12">
+            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
+                <Path Classes="icon" Data="{x:Static t:Icons.Palette}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+            </Border>
+            <TextBlock l:L.Key="ColorsTitle" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}"
+                       VerticalAlignment="Center"/>
+        </StackPanel>
+
+        <TextBlock Classes="caption" l:L.Key="ColorsIntro" Margin="0,0,0,2"/>
+
+        <Border Classes="card" CornerRadius="18" Padding="20,2,20,18" Margin="0,10,0,0">
+            <StackPanel>
+                <!-- Accent -->
+                <TextBlock Classes="label" l:L.Key="ColorsAccent"/>
+                <WrapPanel x:Name="AccentSwatches"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Spacing="10">
+                    <TextBox x:Name="AccentBox" Width="110" MaxLength="9"/>
+                    <TextBlock Classes="hint" l:L.Key="ColorsHexHint" Width="280" Margin="0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Border x:Name="AccentError" Classes="error" IsVisible="False">
+                    <TextBlock l:L.Key="ColorsInvalid" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                </Border>
+
+                <!-- Base claire / sombre -->
+                <TextBlock Classes="label" l:L.Key="ColorsBase"/>
+                <Border Classes="segments" HorizontalAlignment="Left">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="BaseLightButton" Classes="segment" l:L.Key="ColorsBaseLight" Click="BaseLight_Click"/>
+                        <Button x:Name="BaseDarkButton" Classes="segment" l:L.Key="ColorsBaseDark" Click="BaseDark_Click"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Teinte du fond -->
+                <TextBlock Classes="label" l:L.Key="ColorsTint"/>
+                <WrapPanel x:Name="TintSwatches">
+                    <Border Classes="segments" Margin="0,0,8,6" VerticalAlignment="Center">
+                        <Button x:Name="TintNoneButton" Classes="segment" l:L.Key="ColorsTintNone" Click="TintNone_Click"/>
+                    </Border>
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0" Spacing="10">
+                    <TextBox x:Name="TintBox" Width="110" MaxLength="9"/>
+                    <TextBlock Classes="hint" l:L.Key="ColorsTintHint" Width="280" Margin="0" VerticalAlignment="Center"/>
+                </StackPanel>
+                <Border x:Name="TintError" Classes="error" IsVisible="False">
+                    <TextBlock l:L.Key="ColorsInvalid" FontSize="12" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,18,0,0" ColumnDefinitions="Auto,*,Auto">
+            <Button Classes="link" l:L.Key="ColorsReset" l:L.Tip="ColorsResetTip" Click="Reset_Click" VerticalAlignment="Center"/>
+            <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="10">
+                <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
+                <Button Classes="primary" IsDefault="True" Padding="22,9" FontSize="14" Click="Save_Click" l:L.Key="Save"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>

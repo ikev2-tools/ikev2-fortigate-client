@@ -37,6 +37,7 @@ public partial class MainWindow : Window
 
         // Changement de langue : les textes calculés en code sont mis à jour (les autres sont liés)
         Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); };
+        _app.ThemeChanged += OnThemeChanged;
 
         // Pastille « Mise à jour » dans la barre latérale
         _app.Updates.Changed += RefreshUpdatePill;
@@ -54,9 +55,15 @@ public partial class MainWindow : Window
     private void LangFr_Click(object sender, RoutedEventArgs e) => ChangeLanguage(UiLanguage.Fr);
     private void LangEn_Click(object sender, RoutedEventArgs e) => ChangeLanguage(UiLanguage.En);
 
-    private void ChangeTheme(AppTheme theme)
+    // Personnalisé : fenêtre « Couleurs », avec aperçu en direct (Annuler rétablit le thème précédent)
+    private void ThemeCustom_Click(object sender, RoutedEventArgs e) =>
+        new CustomThemeWindow(_app) { Owner = this }.ShowDialog();
+
+    private void ChangeTheme(AppTheme theme) => _app.ApplyTheme(theme);
+
+    // Toute application d'un thème (boutons, aperçu de la fenêtre « Couleurs ») : couleurs posées en code
+    private void OnThemeChanged()
     {
-        _app.ApplyTheme(theme);
         UpdateState();
         UpdateSettingsButtons();
     }
@@ -74,6 +81,7 @@ public partial class MainWindow : Window
         ThemePinkButton.BorderBrush = _app.Settings.Theme == AppTheme.Pink ? active : Brushes.Transparent;
         ThemeDarkButton.BorderBrush = _app.Settings.Theme == AppTheme.Dark ? active : Brushes.Transparent;
         ThemeLightButton.BorderBrush = _app.Settings.Theme == AppTheme.Light ? active : Brushes.Transparent;
+        ThemeCustomButton.BorderBrush = _app.Settings.Theme == AppTheme.Custom ? active : Brushes.Transparent;
 
         bool en = Tr.I.Language == UiLanguage.En;
         LangFrButton.Background = en ? Brushes.Transparent : Res("Rose");

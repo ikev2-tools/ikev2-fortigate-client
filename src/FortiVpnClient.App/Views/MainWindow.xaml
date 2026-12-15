@@ -175,6 +175,18 @@
                                         Click="ThemeDark_Click" ToolTip="{Binding [ThemeDark], Source={x:Static loc:Tr.I}}"/>
                                 <Button x:Name="ThemeLightButton" Style="{StaticResource ThemeSwatch}" Background="#DFE4EB"
                                         Click="ThemeLight_Click" ToolTip="{Binding [ThemeLight], Source={x:Static loc:Tr.I}}"/>
+                                <!-- Personnalisé : ouvre la fenêtre « Couleurs » (aussi pour retoucher le thème actif) -->
+                                <Button x:Name="ThemeCustomButton" Style="{StaticResource ThemeSwatch}"
+                                        Click="ThemeCustom_Click" ToolTip="{Binding [ThemeCustom], Source={x:Static loc:Tr.I}}">
+                                    <Button.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#F76B15" Offset="0"/>
+                                            <GradientStop Color="#E0457B" Offset="0.35"/>
+                                            <GradientStop Color="#7C4DFF" Offset="0.7"/>
+                                            <GradientStop Color="#0090FF" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Button.Background>
+                                </Button>
                             </StackPanel>
                         </StackPanel>
                         <StackPanel Grid.Column="2">

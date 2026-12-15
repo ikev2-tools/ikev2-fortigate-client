@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Media;
 using Avalonia.Styling;
 using FortiVpnClient.App.Settings;
+using FortiVpnClient.Core.Theming;
 
 namespace FortiVpnClient.Desktop.Themes;
 
@@ -32,6 +33,36 @@ public static class Palettes
         "#FFFFFF", "#DFE4EB", "#1F2933", "#667383", "#C5CCD6", "#AEB6C2", "#F0A23B",
         "#2EAD78", "#FDECEC", "#D9534F", "#FFF4E0", "#E09A2B",
         "#4C8DF6", "#2457D6", "#141F2933", "#FFFFFF", "#F1F4F8", ThemeVariant.Light);
+
+    // Thème choisi dans les préférences (Personnalisé : couleurs enregistrées)
+    public static void Apply(Application app, UserSettings settings)
+    {
+        if (settings.Theme == AppTheme.Custom) ApplyCustom(app, settings.BuildCustomPalette());
+        else Apply(app, settings.Theme);
+    }
+
+    // Thème « Personnalisé » : palette calculée (CustomPalette, mêmes clés)
+    public static void ApplyCustom(Application app, CustomPalette p)
+    {
+        var r = app.Resources;
+        foreach (var key in CustomPalette.BrushKeys)
+            r[key] = new SolidColorBrush(ToColor(p[key]));
+        r["RoseGradient"] = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops = { new GradientStop(ToColor(p.GradientFrom), 0), new GradientStop(ToColor(p.GradientTo), 1) }
+        };
+        byte alpha = (byte)Math.Round(Math.Clamp(p.ShadowOpacity, 0, 1) * 255);
+        r["SoftShadow"] = new BoxShadows(new BoxShadow
+        {
+            OffsetX = 0, OffsetY = 2, Blur = 18, Spread = 0,
+            Color = Color.FromArgb(alpha, p.ShadowColor.R, p.ShadowColor.G, p.ShadowColor.B)
+        });
+        app.RequestedThemeVariant = p.IsDark ? ThemeVariant.Dark : ThemeVariant.Light;
+    }
+
+    public static Color ToColor(ThemeColor c) => Color.FromRgb(c.R, c.G, c.B);
 
     public static void Apply(Application app, AppTheme theme)
     {

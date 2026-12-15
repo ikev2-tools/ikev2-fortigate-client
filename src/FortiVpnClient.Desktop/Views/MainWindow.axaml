@@ -53,6 +53,17 @@
                                 <Button x:Name="ThemePinkButton" Classes="swatch" Background="#E0457B" Click="ThemePink_Click" l:L.Tip="ThemePink"/>
                                 <Button x:Name="ThemeDarkButton" Classes="swatch" Background="#2A2428" Click="ThemeDark_Click" l:L.Tip="ThemeDark"/>
                                 <Button x:Name="ThemeLightButton" Classes="swatch" Background="#DFE4EB" Click="ThemeLight_Click" l:L.Tip="ThemeLight"/>
+                                <!-- Personnalisé : ouvre la fenêtre « Couleurs » (aussi pour retoucher le thème actif) -->
+                                <Button x:Name="ThemeCustomButton" Classes="swatch" Click="ThemeCustom_Click" l:L.Tip="ThemeCustom">
+                                    <Button.Background>
+                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                            <GradientStop Color="#F76B15" Offset="0"/>
+                                            <GradientStop Color="#E0457B" Offset="0.35"/>
+                                            <GradientStop Color="#7C4DFF" Offset="0.7"/>
+                                            <GradientStop Color="#0090FF" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Button.Background>
+                                </Button>
                             </StackPanel>
                         </StackPanel>
                         <StackPanel Grid.Column="2">

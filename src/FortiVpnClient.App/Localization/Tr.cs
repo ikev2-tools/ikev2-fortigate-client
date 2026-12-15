@@ -80,6 +80,23 @@ public sealed class Tr : INotifyPropertyChanged
         ["ThemePink"] = ("Rose", "Pink"),
         ["ThemeDark"] = ("Sombre", "Dark"),
         ["ThemeLight"] = ("Clair", "Light"),
+        ["ThemeCustom"] = ("Personnalisé…", "Custom…"),
+
+        // Fenêtre « Couleurs » (thème personnalisé)
+        ["ColorsTitle"] = ("Couleurs", "Colors"),
+        ["ColorsIntro"] = ("Choisis ta couleur d'accent et ton fond : l'application change tout de suite. La luminosité est ajustée si besoin pour que le texte reste lisible.",
+                           "Pick your accent color and background: the app changes right away. Brightness is adjusted if needed so text stays readable."),
+        ["ColorsAccent"] = ("Couleur d'accent", "Accent color"),
+        ["ColorsHexHint"] = ("Ou un code couleur : #RGB ou #RRGGBB (ex. #7C4DFF).", "Or a color code: #RGB or #RRGGBB (e.g. #7C4DFF)."),
+        ["ColorsInvalid"] = ("Code couleur invalide : utilise #RGB ou #RRGGBB.", "Invalid color code: use #RGB or #RRGGBB."),
+        ["ColorsBase"] = ("Fond", "Background"),
+        ["ColorsBaseLight"] = ("Clair", "Light"),
+        ["ColorsBaseDark"] = ("Sombre", "Dark"),
+        ["ColorsTint"] = ("Teinte du fond (facultatif)", "Background tint (optional)"),
+        ["ColorsTintNone"] = ("Aucune", "None"),
+        ["ColorsTintHint"] = ("Code couleur, ou vide pour un fond neutre.", "Color code, or empty for a neutral background."),
+        ["ColorsReset"] = ("Réinitialiser", "Reset"),
+        ["ColorsResetTip"] = ("Revenir aux couleurs par défaut du thème personnalisé", "Go back to the custom theme's default colors"),
         ["Language"] = ("Langue", "Language"),
 
         // À propos et mises à jour

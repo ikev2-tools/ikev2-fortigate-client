@@ -13,6 +13,7 @@ using FortiVpnClient.App.Settings;
 using FortiVpnClient.App.Updates;
 using FortiVpnClient.App.ViewModels;
 using FortiVpnClient.Core.Localization;
+using FortiVpnClient.Core.Theming;
 using FortiVpnClient.Core.Updates;
 using FortiVpnClient.App.Views;
 
@@ -151,21 +152,42 @@ public partial class App : Application
     }
 
     // Remplace la palette active (dictionnaire n°0) : toutes les couleurs en DynamicResource suivent
+    // Thème « Personnalisé » : palette calculée à partir des couleurs enregistrées (Settings.Custom*).
+    // save: false sert aussi à l'aperçu en direct de la fenêtre « Couleurs ».
     public void ApplyTheme(AppTheme theme, bool save = true)
     {
-        string file = theme switch
+        if (theme == AppTheme.Custom)
         {
-            AppTheme.Dark => "Palette.Dark.xaml",
-            AppTheme.Light => "Palette.Light.xaml",
-            _ => "Palette.Pink.xaml"
-        };
-        Resources.MergedDictionaries[0] = new ResourceDictionary
+            Resources.MergedDictionaries[0] = Themes.CustomThemeResources.Create(Settings.BuildCustomPalette());
+        }
+        else
         {
-            Source = new Uri($"pack://application:,,,/Themes/{file}")
-        };
+            string file = theme switch
+            {
+                AppTheme.Dark => "Palette.Dark.xaml",
+                AppTheme.Light => "Palette.Light.xaml",
+                _ => "Palette.Pink.xaml"
+            };
+            Resources.MergedDictionaries[0] = new ResourceDictionary
+            {
+                Source = new Uri($"pack://application:,,,/Themes/{file}")
+            };
+        }
         Settings.Theme = theme;
         if (save) Settings.Save();
+        ThemeChanged?.Invoke();
     }
+
+    // Aperçu en direct de la fenêtre « Couleurs » : palette affichée SANS toucher aux préférences, si bien qu'un
+    // enregistrement venu d'ailleurs pendant l'aperçu garde le thème validé. ApplyTheme(Settings.Theme) l'annule.
+    public void PreviewCustomTheme(string accent, bool dark, string? tint)
+    {
+        Resources.MergedDictionaries[0] = Themes.CustomThemeResources.Create(CustomPalette.FromSettings(accent, dark, tint));
+        ThemeChanged?.Invoke();
+    }
+
+    // Couleurs changées : les fenêtres recalculent ce qu'elles colorent en code
+    public event Action? ThemeChanged;
 
     public void ApplyLanguage(UiLanguage language)
     {

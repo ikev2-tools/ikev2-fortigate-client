@@ -1,0 +1,146 @@
+<Window x:Class="FortiVpnClient.App.Views.CustomThemeWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:loc="clr-namespace:FortiVpnClient.App.Localization"
+        Title="FortiVpnClient" Width="480" SizeToContent="Height"
+        ResizeMode="NoResize" WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        Background="{DynamicResource Blush}" FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource Ink}">
+    <Window.Resources>
+        <Style TargetType="TextBlock" x:Key="Label">
+            <Setter Property="Margin" Value="0,14,0,8"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontSize" Value="13"/>
+        </Style>
+        <Style TargetType="TextBlock" x:Key="Hint" BasedOn="{StaticResource Caption}">
+            <Setter Property="Margin" Value="10,0,0,0"/>
+            <Setter Property="FontSize" Value="11.5"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <!-- Segments Clair / Sombre et « Aucune » : même look que le choix UDP / TCP de la fiche de connexion -->
+        <Style x:Key="SegmentButton" TargetType="Button">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="Padding" Value="14,5"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Foreground" Value="{DynamicResource InkSoft}"/>
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="10" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter HorizontalAlignment="Center"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <!-- Pastille de couleur ronde ; la sélectionnée est entourée (BorderBrush posé en code) -->
+        <Style x:Key="ColorSwatch" TargetType="Button">
+            <Setter Property="Width" Value="30"/>
+            <Setter Property="Height" Value="30"/>
+            <Setter Property="Margin" Value="0,0,6,6"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="BorderThickness" Value="2"/>
+            <Setter Property="BorderBrush" Value="Transparent"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}"
+                                CornerRadius="15" Padding="2" Background="Transparent">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="11"
+                                    BorderBrush="{DynamicResource CardBorder}" BorderThickness="1"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="Segments" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource Surface}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource CardBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="12"/>
+            <Setter Property="Padding" Value="2"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="ErrorLine" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource ErrorBack}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource ErrorBorder}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="CornerRadius" Value="8"/>
+            <Setter Property="Padding" Value="10,5"/>
+            <Setter Property="Margin" Value="0,8,0,0"/>
+            <Setter Property="Visibility" Value="Collapsed"/>
+        </Style>
+    </Window.Resources>
+
+    <StackPanel Margin="24,22,24,22">
+        <!-- En-tête -->
+        <StackPanel Orientation="Horizontal" Margin="0,0,0,10">
+            <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
+                <TextBlock Style="{StaticResource Icon}" Text="&#xE790;" FontSize="17" Foreground="{DynamicResource OnAccent}" HorizontalAlignment="Center"/>
+            </Border>
+            <TextBlock Text="{Binding [ColorsTitle], Source={x:Static loc:Tr.I}}" FontSize="19" FontWeight="SemiBold"
+                       Foreground="{DynamicResource RoseDeep}" VerticalAlignment="Center" Margin="12,0,0,0"/>
+        </StackPanel>
+
+        <TextBlock Text="{Binding [ColorsIntro], Source={x:Static loc:Tr.I}}" Style="{StaticResource Caption}" Margin="0,0,0,4"/>
+
+        <Border Background="{DynamicResource Card}" CornerRadius="18" Padding="20,4,20,18" Margin="0,10,0,0"
+                BorderBrush="{DynamicResource CardBorder}" BorderThickness="1">
+            <StackPanel>
+                <!-- Accent -->
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [ColorsAccent], Source={x:Static loc:Tr.I}}"/>
+                <WrapPanel x:Name="AccentSwatches"/>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBox x:Name="AccentBox" Width="104" MaxLength="9" TextChanged="AccentBox_TextChanged"/>
+                    <TextBlock Style="{StaticResource Hint}" Width="270" Text="{Binding [ColorsHexHint], Source={x:Static loc:Tr.I}}"/>
+                </StackPanel>
+                <Border x:Name="AccentError" Style="{StaticResource ErrorLine}">
+                    <TextBlock Text="{Binding [ColorsInvalid], Source={x:Static loc:Tr.I}}" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+
+                <!-- Base claire / sombre -->
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [ColorsBase], Source={x:Static loc:Tr.I}}"/>
+                <Border Style="{StaticResource Segments}">
+                    <StackPanel Orientation="Horizontal">
+                        <Button x:Name="BaseLightButton" Style="{StaticResource SegmentButton}" Click="BaseLight_Click"
+                                Content="{Binding [ColorsBaseLight], Source={x:Static loc:Tr.I}}"/>
+                        <Button x:Name="BaseDarkButton" Style="{StaticResource SegmentButton}" Click="BaseDark_Click"
+                                Content="{Binding [ColorsBaseDark], Source={x:Static loc:Tr.I}}"/>
+                    </StackPanel>
+                </Border>
+
+                <!-- Teinte du fond -->
+                <TextBlock Style="{StaticResource Label}" Text="{Binding [ColorsTint], Source={x:Static loc:Tr.I}}"/>
+                <WrapPanel x:Name="TintSwatches">
+                    <Border Style="{StaticResource Segments}" Margin="0,0,8,6">
+                        <Button x:Name="TintNoneButton" Style="{StaticResource SegmentButton}" Click="TintNone_Click"
+                                Content="{Binding [ColorsTintNone], Source={x:Static loc:Tr.I}}"/>
+                    </Border>
+                </WrapPanel>
+                <StackPanel Orientation="Horizontal" Margin="0,4,0,0">
+                    <TextBox x:Name="TintBox" Width="104" MaxLength="9" TextChanged="TintBox_TextChanged"/>
+                    <TextBlock Style="{StaticResource Hint}" Width="270" Text="{Binding [ColorsTintHint], Source={x:Static loc:Tr.I}}"/>
+                </StackPanel>
+                <Border x:Name="TintError" Style="{StaticResource ErrorLine}">
+                    <TextBlock Text="{Binding [ColorsInvalid], Source={x:Static loc:Tr.I}}" FontSize="12" TextWrapping="Wrap"/>
+                </Border>
+            </StackPanel>
+        </Border>
+
+        <Grid Margin="0,18,0,0">
+            <Button Style="{StaticResource LinkButton}" HorizontalAlignment="Left" Click="Reset_Click"
+                    Content="{Binding [ColorsReset], Source={x:Static loc:Tr.I}}"
+                    ToolTip="{Binding [ColorsResetTip], Source={x:Static loc:Tr.I}}"/>
+            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
+                <Button IsCancel="True" Style="{StaticResource SecondaryButton}" Padding="18,8" Margin="0,0,10,0"
+                        Content="{Binding [Cancel], Source={x:Static loc:Tr.I}}"/>
+                <Button IsDefault="True" Click="Save_Click" Style="{StaticResource PrimaryButton}" Padding="22,9" FontSize="14"
+                        Content="{Binding [Save], Source={x:Static loc:Tr.I}}"/>
+            </StackPanel>
+        </Grid>
+    </StackPanel>
+</Window>

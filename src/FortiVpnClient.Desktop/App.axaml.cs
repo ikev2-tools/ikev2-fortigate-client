@@ -47,7 +47,7 @@ public partial class App : Application
 
         Settings = UserSettings.Load();
         Tr.I.Language = Loc.Parse(Settings.Language);
-        Palettes.Apply(this, Settings.Theme);
+        Palettes.Apply(this, Settings);
         Updates = new UpdateMonitor(Settings, Settings.Save);
 
         int preview = Array.IndexOf(args, "--preview");
@@ -77,12 +77,25 @@ public partial class App : Application
 
     // ---------------------------------------------------------------- thème et langue
 
-    public void ApplyTheme(AppTheme theme)
+    // Personnalisé : couleurs de Settings.Custom* ; save: false sert à l'aperçu en direct de la fenêtre « Couleurs »
+    public void ApplyTheme(AppTheme theme, bool save = true)
     {
-        Palettes.Apply(this, theme);
         Settings.Theme = theme;
-        Settings.Save();
+        Palettes.Apply(this, Settings);
+        if (save) Settings.Save();
+        ThemeChanged?.Invoke();
     }
+
+    // Aperçu en direct de la fenêtre « Couleurs » : palette affichée SANS toucher aux préférences, si bien qu'un
+    // enregistrement venu d'ailleurs pendant l'aperçu garde le thème validé. ApplyTheme(Settings.Theme) l'annule.
+    public void PreviewCustomTheme(string accent, bool dark, string? tint)
+    {
+        Palettes.ApplyCustom(this, FortiVpnClient.Core.Theming.CustomPalette.FromSettings(accent, dark, tint));
+        ThemeChanged?.Invoke();
+    }
+
+    // Couleurs changées : les fenêtres recalculent ce qu'elles colorent en code
+    public event Action? ThemeChanged;
 
     public void ApplyLanguage(UiLanguage language)
     {
@@ -215,20 +228,36 @@ public partial class App : Application
 
     // ---------------------------------------------------------------- aperçu (développement)
 
-    // « --preview <pink|dark|light> <fr|en> <fichier.png> [editor|complete|about] » : rend la fenêtre (sans service) dans un PNG.
+    // « --preview <pink|dark|light|custom…> <fr|en> <fichier.png> [editor|complete|about|colors] » : rend la fenêtre (sans service) dans un PNG.
     // « --preview-about <thème> <langue> <fichier.png> » : raccourci pour la fenêtre À propos.
+    // Thème personnalisé : « custom[:#accent][:dark|light][:#teinte] » (ex. « custom:#0090FF:dark:#C7E6E8 ») ;
+    // fenêtre « Couleurs » : mot « colors ». Rien n'est enregistré dans les préférences.
     private void RunPreview(IClassicDesktopStyleApplicationLifetime desktop, string[] a)
     {
-        var theme = a.Length > 0 && Enum.TryParse<AppTheme>(a[0], true, out var t) ? t : AppTheme.Pink;
+        string themeArg = a.Length > 0 ? a[0] : "pink";
+        var theme = Enum.TryParse<AppTheme>(themeArg.Split(':')[0], true, out var t) ? t : AppTheme.Pink;
+        if (theme == AppTheme.Custom)
+        {
+            var hexes = new List<string>();
+            foreach (var part in themeArg.Split(':').Skip(1))
+            {
+                if (part.Equals("dark", StringComparison.OrdinalIgnoreCase)) Settings.CustomDarkBase = true;
+                else if (part.Equals("light", StringComparison.OrdinalIgnoreCase)) Settings.CustomDarkBase = false;
+                else hexes.Add(part);
+            }
+            if (hexes.Count > 0) Settings.CustomAccent = hexes[0];
+            Settings.CustomTint = hexes.Count > 1 ? hexes[1] : null;
+        }
         Tr.I.Language = Loc.Parse(a.Length > 1 ? a[1] : "fr");
         string output = a.Length > 2 ? a[2] : "preview.png";
         bool editor = a.Contains("editor");
         Settings.Theme = theme;
-        Palettes.Apply(this, theme);
+        Palettes.Apply(this, Settings);
         Updates.SetPreview(new Version(1, 3, 0));   // pastille « Mise à jour » factice, aucun accès réseau
 
         Window window =
-            a.Contains("about") ? new AboutWindow(Updates)
+            a.Contains("colors") ? new CustomThemeWindow(this)
+            : a.Contains("about") ? new AboutWindow(Updates)
             : a.Contains("complete") ? new CompleteConnectionWindow(PreviewData.ViewModel(),
                 new FortiVpnClient.Core.Profiles.VpnProfile { Name = "Client Ouest (importé)", Server = "203.0.113.42" },
                 new FortiVpnClient.Core.Profiles.MissingSecrets(true, true, true))

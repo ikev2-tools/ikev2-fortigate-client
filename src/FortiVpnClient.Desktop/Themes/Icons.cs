@@ -28,5 +28,7 @@ public static class Icons
     public static readonly Geometry Check = StreamGeometry.Parse("M5 12.5 L10 17 L19 7.5");
     public static readonly Geometry ShieldSmall = StreamGeometry.Parse("M12 3 L19 6 L19 11 C19 16 16 19.5 12 21 C8 19.5 5 16 5 11 L5 6 Z");
     public static readonly Geometry Dot =StreamGeometry.Parse("M12 9 A3 3 0 1 0 12 15 A3 3 0 1 0 12 9 Z");
-    public static readonly Geometry Export = StreamGeometry.Parse("M12 15 L12 4 M8 8 L12 4 L16 8 M5 18 L5 20 L19 20 L19 18");
+    // Palette de peintre (fenêtre « Couleurs ») : contour et trois godets
+    public static readonly Geometry Palette = StreamGeometry.Parse("M12 3 C6.5 3 3 7 3 12 C3 17 7 21 12 21 C13.5 21 14 20 13.5 18.8 C13 17.5 13.8 16.5 15.2 16.5 L17 16.5 C19.5 16.5 21 15 21 12.5 C21 7.2 17 3 12 3 Z M8 11 L8 11.5 M11 7.5 L11 8 M15.5 8.5 L15.5 9");
+    public static readonly Geometry Export =StreamGeometry.Parse("M12 15 L12 4 M8 8 L12 4 L16 8 M5 18 L5 20 L19 20 L19 18");
 }

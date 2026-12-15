@@ -1,10 +1,12 @@
 using System.IO;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using FortiVpnClient.Core.Theming;
 
 namespace FortiVpnClient.App.Settings;
 
-public enum AppTheme { Pink, Dark, Light }
+// Custom : couleurs choisies par l'utilisateur (CustomAccent, CustomDarkBase, CustomTint)
+public enum AppTheme { Pink, Dark, Light, Custom }
 
 // Préférences de l'utilisateur (langue, thème, mises à jour). Aucun secret ni aucune donnée de connexion :
 // fichier simple dans %AppData%\FortiVpnClient\settings.json.
@@ -12,6 +14,14 @@ public sealed class UserSettings
 {
     public string Language { get; set; } = "fr";
     public AppTheme Theme { get; set; } = AppTheme.Pink;
+
+    // Thème « Personnalisé » (absents d'un ancien fichier : accent violet, base claire, pas de teinte).
+    // Couleurs en « #RRGGBB » ; une valeur invalide est remplacée par la valeur par défaut à l'affichage.
+    public string CustomAccent { get; set; } = CustomPalette.DefaultAccent;
+    public bool CustomDarkBase { get; set; }
+    public string? CustomTint { get; set; }
+
+    public CustomPalette BuildCustomPalette() => CustomPalette.FromSettings(CustomAccent, CustomDarkBase, CustomTint);
 
     // Vérification automatique des mises à jour (au démarrage puis toutes les 24 h). Absent d'un ancien fichier : activée.
     public bool CheckForUpdates { get; set; } = true;
