@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Net;
@@ -9,14 +10,21 @@ using FortiVpnClient.Core.Profiles;
 namespace FortiVpnClient.Core.Tunnel;
 
 public sealed record RoutePlan(IReadOnlyList<Ipv4Subnet> Routes, string Source, IReadOnlyList<string> Warnings,
-    IReadOnlyList<string> VpnConflicts);   // réseaux laissés à une autre connexion active
+    IReadOnlyList<string> VpnConflicts,    // réseaux laissés à une autre connexion active
+    bool FullTunnel = false);              // tout le trafic IPv4 passe par le tunnel (0.0.0.0/1 + 128.0.0.0/1)
 
 // Choisit les routes à poser après la connexion, dans cet ordre :
 //  1. les réseaux ACCORDÉS par le FortiGate (TSr de sa réponse), s'ils sont précis ;
 //  2. sinon (TSr = tout, cas d'un FortiGate qui ne réduit pas), sa liste split tunnel envoyée en
-//     Config Mode (INTERNAL_IP4_SUBNET) ;
-//  3. sinon refus : on ne fait jamais passer tout le trafic par le site.
-// Garde-fous : jamais plus que ce qui a été demandé dans le profil, jamais les plages spéciales,
+//     Config Mode (INTERNAL_IP4_SUBNET), si elle est précise ;
+//  3. sinon les « Réseaux distants » du profil, s'il y en a (ceux compris dans ce que le FortiGate accorde) ;
+//  4. sinon, si le FortiGate accorde tout (0.0.0.0/0) : TUNNEL COMPLET, comme FortiClient. Tout le trafic IPv4
+//     passe par le site : routes 0.0.0.0/1 + 128.0.0.0/1, plus précises que la route par défaut (laissée en
+//     place). L'adresse du FortiGate garde une route /32 par la passerelle d'origine (posée à part :
+//     NetworkConfigurator.AddServerRouteAsync) pour que l'IKE et l'ESP ne bouclent pas dans le tunnel.
+//     Les réseaux locaux (box, imprimante) restent joignables par leurs routes plus précises. Refusé si une
+//     autre connexion est active (ses routes et son FortiGate passeraient dans ce tunnel).
+// Garde-fous (cas 1 à 3) : jamais plus que ce qui a été demandé dans le profil, jamais les plages spéciales,
 // jamais l'IP du FortiGate, espace total plafonné. Chevauchement avec un réseau local : avertissement.
 public static class RoutePlanner
 {
@@ -26,6 +34,21 @@ public static class RoutePlanner
     public const ulong MaxTotalAddresses = 1UL << 24;
     // Plafond du nombre de routes posées
     public const int MaxRoutes = 256;
+
+    // Tunnel complet : les deux moitiés de l'espace IPv4, plus précises que la route par défaut (0.0.0.0/0)
+    public static readonly IReadOnlyList<Ipv4Subnet> FullTunnelRoutes = new[]
+    {
+        new Ipv4Subnet(0x00000000, 1),
+        new Ipv4Subnet(0x80000000, 1),
+    };
+
+    // Avertissement affiché à chaque connexion en tunnel complet (cause + « À faire »)
+    public static string FullTunnelWarning => Loc.T(
+        "le FortiGate n'envoie pas de liste split tunnel : tout le trafic Internet de ce PC passe par le site pendant la connexion",
+        "the FortiGate sends no split-tunnel list: all Internet traffic from this PC goes through the site while connected");
+    public static string FullTunnelAdvice => Loc.T(
+        "Pour ne router que certains réseaux, renseigne « Réseaux distants » dans le profil.",
+        "To route only some networks, fill in \"Remote networks\" in the profile.");
 
     // Plages qui ne doivent jamais passer dans le tunnel
     private static readonly Ipv4Subnet[] Reserved =
@@ -63,10 +86,27 @@ public static class RoutePlanner
             routes = splitSubnets;
             source = Loc.T("liste split tunnel du FortiGate", "FortiGate split-tunnel list");
         }
+        else if (requested is { Count: > 0 })
+        {
+            // Très grand réseau accordé sans liste précise : on route exactement les réseaux du profil qui en font partie
+            routes = requested.Where(q => acceptedTs.Any(a => a.Network <= q.Network && q.Broadcast <= a.Broadcast)).ToList();
+            if (routes.Count == 0)
+            {
+                error = Loc.T($"les réseaux distants du profil ({string.Join(", ", requested)}) ne font pas partie des réseaux accordés par le FortiGate ({string.Join(", ", acceptedTs)}) : refusé",
+                    $"the profile's remote networks ({string.Join(", ", requested)}) are not part of the networks granted by the FortiGate ({string.Join(", ", acceptedTs)}): refused");
+                return null;
+            }
+            source = Loc.T("réseaux distants du profil", "profile's remote networks");
+        }
+        else if (CoversEverything(acceptedTs))
+        {
+            return PlanFullTunnel(otherTunnels, out error);
+        }
         else
         {
-            error = Loc.T("le FortiGate accorde tout le trafic (0.0.0.0/0) sans liste split tunnel : non géré, tout ton trafic passerait par le site",
-                    "the FortiGate grants all traffic (0.0.0.0/0) without a split-tunnel list: not supported, all your traffic would go through the site");
+            var wide = acceptedTs.First(IsTooWide);
+            error = Loc.T($"le FortiGate accorde un réseau très large ({wide}) sans liste split tunnel : refusé",
+                $"the FortiGate grants a very wide network ({wide}) without a split-tunnel list: refused");
             return null;
         }
 
@@ -124,7 +164,10 @@ public static class RoutePlanner
             var through = otherTunnels.FirstOrDefault(t => t.Routes.Any(r => r.Contains(server)));
             if (through is not null)
             {
-                error = Loc.T($"l'adresse de ce FortiGate fait partie des réseaux de la connexion « {through.Name} » : déconnecte-la d'abord",
+                error = IsFullTunnel(through.Routes)
+                    ? Loc.T($"la connexion « {through.Name} » fait passer tout le trafic par son site (pas de split tunnel) : déconnecte-la d'abord",
+                        $"connection \"{through.Name}\" sends all traffic through its site (no split tunnel): disconnect it first")
+                    : Loc.T($"l'adresse de ce FortiGate fait partie des réseaux de la connexion « {through.Name} » : déconnecte-la d'abord",
                     $"this FortiGate's address is inside the networks of connection \"{through.Name}\": disconnect it first");
                 return null;
             }
@@ -159,6 +202,43 @@ public static class RoutePlanner
 
         return new RoutePlan(routes, source, warnings, vpnConflicts);
     }
+
+    // Tunnel complet : jamais en même temps qu'une autre connexion (ses réseaux et son FortiGate passeraient par
+    // ce tunnel). Les garde-fous des cas précis ne s'appliquent pas : tout passe par le site, sauf ce que le
+    // système route plus précisément (réseaux locaux, boucle locale, multicast et diffusion locale...).
+    private static RoutePlan? PlanFullTunnel(IReadOnlyList<TunnelClaim>? otherTunnels, out string? error)
+    {
+        error = null;
+        if (otherTunnels is { Count: > 0 })
+        {
+            string names = string.Join(", ", otherTunnels.Select(t => Loc.T($"« {t.Name} »", $"\"{t.Name}\"")).Distinct());
+            error = Loc.T($"le FortiGate n'envoie pas de liste split tunnel : tout le trafic passerait par ce site alors qu'une autre connexion est active ({names}). Déconnecte {names} d'abord, ou renseigne « Réseaux distants » dans le profil",
+                $"the FortiGate sends no split-tunnel list: all traffic would go through this site while another connection is active ({names}). Disconnect {names} first, or fill in \"Remote networks\" in the profile");
+            return null;
+        }
+        return new RoutePlan(FullTunnelRoutes,
+            Loc.T("tunnel complet : tout le trafic IPv4, pas de liste split tunnel", "full tunnel: all IPv4 traffic, no split-tunnel list"),
+            Array.Empty<string>(), Array.Empty<string>(), FullTunnel: true);
+    }
+
+    // Routes d'un tunnel complet (y compris lues dans l'état d'une autre connexion)
+    public static bool IsFullTunnel(IReadOnlyList<Ipv4Subnet> routes) => routes.Count > 0 && CoversEverything(routes);
+
+    // Les réseaux couvrent-ils tout l'espace IPv4 (0.0.0.0 à 255.255.255.255) ?
+    public static bool CoversEverything(IReadOnlyList<Ipv4Subnet> subnets)
+    {
+        ulong next = 0;   // première adresse pas encore couverte
+        foreach (var s in subnets.OrderBy(s => s.Network))
+        {
+            if (s.Network > next) return false;
+            next = Math.Max(next, (ulong)s.Broadcast + 1);
+        }
+        return next > uint.MaxValue;
+    }
+
+    // L'erreur vient-elle d'une autre connexion active (son nom y figure) ?
+    public static bool BlockedByOtherConnection(string error, IReadOnlyList<TunnelClaim> others) =>
+        others.Any(t => error.Contains($"« {t.Name} »") || error.Contains($"\"{t.Name}\""));
 
     // Réseaux IPv4 des cartes réseau actives de ce PC (hors boucle locale et hors adaptateur du VPN)
     public static List<Ipv4Subnet> LocalNetworks()

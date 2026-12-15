@@ -210,7 +210,8 @@ public sealed class VpnHost
                     ProblemAdvice = p?.Advice,
                     ProblemIsError = s.LastProblemIsError,
                     ServerChanged = s.ServerIdentityChanged,
-                    SecurityAlerts = s.SecurityAlerts
+                    SecurityAlerts = s.SecurityAlerts,
+                    FullTunnel = s.FullTunnel
                 };
             })
             .ToList()

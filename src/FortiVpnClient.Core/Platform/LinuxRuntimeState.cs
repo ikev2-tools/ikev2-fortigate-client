@@ -50,6 +50,7 @@ public static class LinuxRuntimeState
                 $"describe={OneLine(s.Describe())}\n" +
                 $"server={s.Server}\n" +
                 $"routes={string.Join(',', s.Routes)}\n" +
+                $"fulltunnel={(s.FullTunnel ? "1" : "0")}\n" +
                 $"device={s.DeviceName}\n" +
                 $"sent={s.BytesSent / 1024}\n" +
                 $"received={s.BytesReceived / 1024}\n" +

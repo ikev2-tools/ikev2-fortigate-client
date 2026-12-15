@@ -12,7 +12,7 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 - **IKEv2** with PSK + EAP-MSCHAPv2. Algorithms chosen per connection: AES-128/192/256-CBC or AES-128/256-GCM, SHA-1/256/384/512, DH groups 14–21, 31 and 32 (default AES-256-CBC / SHA-256 / DH 21; connections created before 1.4.0 keep DH 20)
 - **NAT traversal** (UDP 500 → 4500) and **TCP encapsulation** (RFC 9329, FortiGate "IPsec over TCP"), with automatic fallback
 - **In-app updates** (Windows portable and installed versions, SHA-256 verified) and **custom colour theme**
-- Split tunnelling from the networks granted by the FortiGate, VPN DNS, dead-peer detection, automatic reconnection
+- Split tunnelling from the networks granted by the FortiGate (full tunnel when the FortiGate sends no split list), VPN DNS, dead-peer detection, automatic reconnection
 - **Several simultaneous connections**, with route-conflict detection
 - **Import FortiClient** `.conf` exports, and **export/import** connections as encrypted `.fvpn` files (AES-256-GCM, PBKDF2-SHA256 600 000 iterations)
 - Secrets never stored in clear text: Windows Credential Manager, or a root-only vault on Linux
@@ -40,6 +40,17 @@ Each connection proposes one set of algorithms, chosen in the connection editor 
 - IKE version 2, authentication **PSK** with **EAP** (user group), mode-config (IP assignment)
 - The Phase 1 and Phase 2 algorithms selected in the connection (default **AES-256**, **SHA-256**, **DH group 21**)
 - Optionally `ike-tcp-port` / "IPsec over TCP" if UDP is blocked on your networks
+
+## Routing (split tunnel / full tunnel)
+
+After connecting, the routes are chosen in this order:
+
+1. the networks granted by the FortiGate (Phase 2 TSr), if they are precise;
+2. otherwise the FortiGate's split-tunnel list (Config Mode);
+3. otherwise the connection's "Remote networks", if filled in;
+4. otherwise **full tunnel**, like FortiClient: all IPv4 traffic goes through the site (routes `0.0.0.0/1` + `128.0.0.0/1`; the default route is left untouched). The FortiGate's own address keeps a `/32` route through your current gateway, removed on disconnect. Local networks (router, printer) stay reachable. A warning is shown, and the status says "All your traffic goes through the site". A full tunnel is refused while another connection is active, and no other connection can start while it is up. IPv6 traffic is not tunnelled.
+
+To route only some networks, fill in "Remote networks" in the connection.
 
 ## Build
 
@@ -88,6 +99,8 @@ Found a vulnerability? Please open a private security advisory on GitHub rather 
 **Fonctions** : IKEv2 avec algorithmes au choix (AES-CBC ou AES-GCM, SHA-1 à SHA-512, groupes DH 14 à 21, 31 et 32 ; par défaut AES-256 / SHA-256 / DH 21), traversée de NAT et encapsulation TCP (« IPsec over TCP »), split tunnel, DNS du VPN, reconnexion automatique, plusieurs connexions simultanées, import des exports FortiClient (`.conf`), export/import chiffré au format `.fvpn`, secrets jamais stockés en clair, diagnostics compréhensibles, interface en français et en anglais.
 
 **Sécurité** : l'empreinte du FortiGate est mémorisée après la première connexion réussie. S'il change (faux FortiGate, faux Wi-Fi, DNS piégé), la connexion est bloquée **avant** l'envoi du mot de passe. Les paquets falsifiés, rejoués ou usurpés déclenchent une alerte et une notification. Journal visuel en couleurs.
+
+**Routes** : réseaux accordés par le FortiGate s'ils sont précis, sinon sa liste split tunnel, sinon les « Réseaux distants » de la connexion. Sans rien de tout ça, **tunnel complet** comme FortiClient : tout le trafic IPv4 passe par le site (avertissement affiché ; le FortiGate reste joint par ta box, les réseaux locaux restent accessibles, l'IPv6 ne passe pas dans le tunnel). Refusé si une autre connexion est active.
 
 **Côté FortiGate**, la Phase 1 doit être en IKEv2, PSK + EAP, avec les algorithmes choisis dans la connexion (carte « Chiffrement », par défaut AES-256 / SHA-256 / groupe DH 21).
 

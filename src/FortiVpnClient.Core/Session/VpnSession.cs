@@ -67,6 +67,7 @@ public sealed class VpnSession
     private long _filteredIn;      // paquets déchiffrés mais rejetés par le filtre d'adresses
     private int _badIkeMessages;   // messages IKE reçus pendant la session et rejetés (ICV, format)
     private bool _dnsApplied;      // DNS du FortiGate posé sur l'interface : à retirer à la déconnexion
+    private ServerRoute? _serverRoute;   // tunnel complet : route /32 du FortiGate sur la carte physique, à retirer
 
     // DNS du FortiGate : seulement les serveurs joignables par le tunnel. Un échec n'empêche pas la connexion
     // (les adresses IP restent utilisables), il est signalé comme alerte.
@@ -113,6 +114,8 @@ public sealed class VpnSession
     public Guid? ProfileId { get; private set; }
     public IPAddress? Server { get; private set; }    // FortiGate joint (connu une fois connecté)
     public IReadOnlyList<Ipv4Subnet> Routes => _routes;
+    // Tunnel complet (pas de liste split tunnel) : tout le trafic IPv4 passe par le site
+    public bool FullTunnel { get; private set; }
     public string? DeviceName => _deviceName;
     private string? _deviceName;   // interface de cette connexion (FortiVpnClient 2, fortivpn1...)
     private Guid? _claimedId;      // réseaux enregistrés dans TunnelRegistry, à libérer à la déconnexion
@@ -292,16 +295,18 @@ public sealed class VpnSession
                        $"Authenticated. Internal IP {AssignedIp}, networks granted by the FortiGate: {_login.AcceptedTsR}, split tunnel list: ") +
                  (_login.SplitSubnets is { Count: > 0 } ? string.Join(", ", _login.SplitSubnets) : Loc.T("aucune", "none")));
 
-            // Routes : réseaux accordés, sinon liste split tunnel du FortiGate, avec garde-fous. Vérification
-            // contre les autres VPN actifs et enregistrement faits d'un bloc (deux connexions lancées ensemble)
+            // Routes : réseaux accordés, sinon liste split tunnel du FortiGate, sinon « Réseaux distants » du
+            // profil, sinon tunnel complet (voir RoutePlanner). Vérification contre les autres VPN actifs et
+            // enregistrement faits d'un bloc (deux connexions lancées ensemble)
             RoutePlan? plan;
             string? routeError;
             var localNetworks = RoutePlanner.LocalNetworks();
             var activeAddresses = RoutePlanner.ActiveAddresses();
             IPAddress.TryParse(AssignedIp, out var assignedIp);
+            IReadOnlyList<TunnelClaim> others;
             lock (TunnelRegistry.SyncRoot)
             {
-                var others = TunnelRegistry.Others(profile.Id);
+                others = TunnelRegistry.Others(profile.Id);
                 // IP interne choisie par le FortiGate : jamais une adresse spéciale ni une adresse déjà prise sur ce PC
                 string? ipError = RoutePlanner.CheckAssignedIp(assignedIp, _saInit.Address, activeAddresses, others);
                 if (ipError is not null)
@@ -318,11 +323,15 @@ public sealed class VpnSession
             }
             if (plan is null)
                 throw new DiagnosisException(stage, routeError!,
-                    routeError!.Contains('«') || routeError.Contains('"')
+                    RoutePlanner.BlockedByOtherConnection(routeError!, others)
                         ? Loc.T("Déconnecte l'autre connexion, puis réessaie.", "Disconnect the other connection, then try again.")
-                        : Loc.T("Renseigne « Réseaux distants » dans le profil (par exemple le réseau local du site).", "Fill in \"Remote networks\" in the profile (for example the site's local network)."));
+                        : Loc.T("Vérifie « Réseaux distants » dans le profil (par exemple le réseau local du site), sinon préviens l'administrateur du FortiGate (liste split tunnel de la Phase 1).",
+                                "Check \"Remote networks\" in the profile (for example the site's local network), otherwise tell the FortiGate administrator (Phase 1 split-tunnel list)."));
             var routes = plan.Routes;
             _routes = routes;
+            FullTunnel = plan.FullTunnel;
+            if (plan.FullTunnel)
+                Warn(RoutePlanner.FullTunnelWarning, RoutePlanner.FullTunnelAdvice);
             Server = _saInit.Address;
             _assignedIp = BinaryPrimitives.ReadUInt32BigEndian(assignedIp!.GetAddressBytes());
             foreach (var w in plan.Warnings)
@@ -334,6 +343,22 @@ public sealed class VpnSession
             _tun = TunDevice.Open();
             _deviceName = _tun.Name;
             _log(Loc.T($"Interface réseau : {_deviceName}", $"Network interface: {_deviceName}"));
+            if (plan.FullTunnel)
+            {
+                // Avant les routes du tunnel : le FortiGate doit rester joignable par la connexion Internet
+                var (serverRoute, serverRouteError) = await NetworkConfigurator.AddServerRouteAsync(_saInit.Address);
+                if (serverRouteError is not null)
+                    throw new DiagnosisException(stage,
+                        Loc.T("impossible de garder la route vers le FortiGate hors du tunnel complet", "cannot keep the route to the FortiGate outside the full tunnel"),
+                        Loc.T($"Renseigne « Réseaux distants » dans le profil pour ne router que certains réseaux. Détail : {serverRouteError}",
+                              $"Fill in \"Remote networks\" in the profile to route only some networks. Detail: {serverRouteError}"));
+                _serverRoute = serverRoute;
+                _log(serverRoute is null
+                    ? Loc.T($"Route du FortiGate : {_saInit.Address} est sur le réseau local, rien à ajouter",
+                            $"FortiGate route: {_saInit.Address} is on the local network, nothing to add")
+                    : Loc.T($"Route du FortiGate : {_saInit.Address} reste joint par {serverRoute.Gateway} (hors tunnel)",
+                            $"FortiGate route: {_saInit.Address} stays reached through {serverRoute.Gateway} (outside the tunnel)"));
+            }
             string? netError = await NetworkConfigurator.ConfigureAsync(_deviceName, assignedIp!, routes);
             if (netError is not null)
                 throw new DiagnosisException(stage,
@@ -465,6 +490,13 @@ public sealed class VpnSession
         }
         if (outboundStopped)
             _tun?.Dispose();   // supprime l'adaptateur, son IP et sa route
+        if (_serverRoute is { } serverRoute)
+        {
+            // Route /32 du FortiGate sur la carte physique (tunnel complet) : elle ne part pas avec l'adaptateur
+            await NetworkConfigurator.RemoveServerRouteAsync(serverRoute);
+            _serverRoute = null;
+        }
+        FullTunnel = false;
         _channel?.Dispose();
         _cts?.Dispose();
         if (_child is not null) IkeChildSa.Wipe(_child);

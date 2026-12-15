@@ -159,7 +159,7 @@ public partial class MainWindow : Window
         else if (connected)
         {
             StateTitle.Text = Tr.T("Connected");
-            StateSubtitle.Text = Tr.F("SubConnected", _vm.SelectedProfile?.Name) + othersText;
+            StateSubtitle.Text = Tr.F(_vm.IsFullTunnel ? "SubConnectedFull" : "SubConnected", _vm.SelectedProfile?.Name) + othersText;
         }
         else if (selectedBusy)
         {

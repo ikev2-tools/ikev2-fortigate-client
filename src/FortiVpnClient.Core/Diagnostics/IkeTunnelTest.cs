@@ -101,6 +101,14 @@ public static class IkeTunnelTest
                     var routes = plan.Routes;
                     log(Loc.T($"Routes retenues : {string.Join(", ", routes)} ({plan.Source})", $"Routes kept: {string.Join(", ", routes)} ({plan.Source})"));
                     foreach (var w in plan.Warnings) log($"⚠ {w}");
+                    if (plan.FullTunnel)
+                    {
+                        // Le test ne pose pas de tunnel complet : il ne détourne pas tout le trafic du PC pendant 60 s
+                        log($"⚠ {RoutePlanner.FullTunnelWarning}. {RoutePlanner.FullTunnelAdvice}");
+                        log(Loc.T("Test du tunnel sauté en tunnel complet : la connexion normale, elle, fonctionne.",
+                                  "Tunnel test skipped for a full tunnel: a normal connection works."));
+                        return;
+                    }
                     IPAddress.TryParse(login.AssignedIp, out var tunnelIp);
                     if (RoutePlanner.CheckAssignedIp(tunnelIp, saInit.Address, RoutePlanner.ActiveAddresses(),
                             TunnelRegistry.Others(profile.Id)) is { } ipError)

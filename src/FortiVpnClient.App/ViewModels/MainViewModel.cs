@@ -84,6 +84,7 @@ public class MainViewModel : INotifyPropertyChanged, IDisposable
     // --- connexion sélectionnée (carte d'état)
     public string Status => !ServiceAvailable ? Tr.T("ServiceDown") : Selected?.Description ?? Tr.T("Disconnected");
     public bool IsConnected => ServiceAvailable && Selected?.State == "Connected";
+    public bool IsFullTunnel => IsConnected && Selected?.FullTunnel == true;   // pas de split tunnel
     public bool IsConnecting => ServiceAvailable && Selected?.State is "Connecting" or "Disconnecting";
     public bool CanConnectSelected => ServiceAvailable && !_testRunning && HasSelection && !IsConnected && !IsConnecting;
     public long BytesSent => Selected?.BytesSent ?? 0;

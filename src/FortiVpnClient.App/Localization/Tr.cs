@@ -165,6 +165,7 @@ public sealed class Tr : INotifyPropertyChanged
         ["TestRunning"] = ("Test en cours…", "Test running…"),
         ["ServiceDown"] = ("Service injoignable", "Service unreachable"),
         ["SubConnected"] = ("Tunnel actif vers « {0} ». Ton trafic Internet reste sur ta box.", "Tunnel active to \"{0}\". Your Internet traffic stays on your router."),
+        ["SubConnectedFull"] = ("Tunnel actif vers « {0} ». Tout ton trafic passe par le site (pas de split tunnel).", "Tunnel active to \"{0}\". All your traffic goes through the site (no split tunnel)."),
         ["SubTest"] = ("Les résultats s'affichent dans le journal.", "Results are shown in the log."),
         ["SubReady"] = ("Prêt à se connecter à « {0} ».", "Ready to connect to \"{0}\"."),
         ["SubNoProfile"] = ("Crée ou choisis une connexion dans la liste de gauche.", "Create or pick a connection in the list on the left."),

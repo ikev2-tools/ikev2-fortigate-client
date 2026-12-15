@@ -180,4 +180,5 @@ public sealed class IpcSessionStatus
     public bool ProblemIsError { get; set; }
     public bool ServerChanged { get; set; }       // bloquée : ce n'est pas le FortiGate habituel (« Faire confiance » possible)
     public int SecurityAlerts { get; set; }       // alertes d'attaque depuis le début de la connexion
+    public bool FullTunnel { get; set; }          // pas de split tunnel : tout le trafic IPv4 passe par le site
 }

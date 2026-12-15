@@ -110,8 +110,14 @@ internal static class Connection
             var v = s.Values;
             Console.WriteLine($"● {v.GetValueOrDefault("describe", "")}");
             if (v.TryGetValue("device", out var dev) && dev.Length > 0)
-                Console.WriteLine(Loc.T($"   Interface {dev}, réseaux {v.GetValueOrDefault("routes", "")}",
-                                        $"   Interface {dev}, networks {v.GetValueOrDefault("routes", "")}"));
+            {
+                if (v.GetValueOrDefault("fulltunnel") == "1")
+                    Console.WriteLine(Loc.T($"   Interface {dev}, tout ton trafic passe par le site (pas de split tunnel)",
+                                            $"   Interface {dev}, all your traffic goes through the site (no split tunnel)"));
+                else
+                    Console.WriteLine(Loc.T($"   Interface {dev}, réseaux {v.GetValueOrDefault("routes", "")}",
+                                            $"   Interface {dev}, networks {v.GetValueOrDefault("routes", "")}"));
+            }
             if (v.TryGetValue("sent", out var sent) && v.TryGetValue("received", out var received))
                 Console.WriteLine(Loc.T($"   Trafic : {sent} Ko envoyés, {received} Ko reçus", $"   Traffic: {sent} KB sent, {received} KB received"));
             if (v.TryGetValue("problem", out var problem) && problem.Length > 0)
