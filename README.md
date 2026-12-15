@@ -11,6 +11,7 @@ It connects to a FortiGate IPsec dial-up tunnel using a pre-shared key plus user
 
 - **IKEv2** with PSK + EAP-MSCHAPv2. Algorithms chosen per connection: AES-128/192/256-CBC or AES-128/256-GCM, SHA-1/256/384/512, DH groups 14–21, 31 and 32 (default AES-256-CBC / SHA-256 / DH 21; connections created before 1.4.0 keep DH 20)
 - **NAT traversal** (UDP 500 → 4500) and **TCP encapsulation** (RFC 9329, FortiGate "IPsec over TCP"), with automatic fallback
+- **In-app updates** (Windows portable and installed versions, SHA-256 verified) and **custom colour theme**
 - Split tunnelling from the networks granted by the FortiGate, VPN DNS, dead-peer detection, automatic reconnection
 - **Several simultaneous connections**, with route-conflict detection
 - **Import FortiClient** `.conf` exports, and **export/import** connections as encrypted `.fvpn` files (AES-256-GCM, PBKDF2-SHA256 600 000 iterations)

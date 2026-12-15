@@ -2,6 +2,24 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.0] - 2026-12-15
+
+### Ajouté
+- **Couleurs personnalisées** : nouvelle pastille de thème « Personnalisé… » (Windows et Linux). Elle ouvre une fenêtre « Couleurs » avec :
+  - une couleur d'accent : 10 couleurs prêtes ou n'importe quel code (`#RRGGBB`) ;
+  - un fond clair ou sombre, et une teinte de fond facultative ;
+  - un aperçu en direct, avec Annuler, Réinitialiser et Enregistrer.
+  
+  Toute la palette est calculée à partir de ces couleurs, avec un contraste du texte garanti. Les couleurs d'état (connecté, erreur…) ne changent pas.
+- **Mise à jour directe de la version installée** (Windows, avec le service) : quand une nouvelle version existe, « Installer » demande au service de faire la mise à jour. Le service :
+  - relit lui-même la dernière version sur GitHub ;
+  - la télécharge dans un dossier réservé au système ;
+  - vérifie son empreinte SHA-256, la version des programmes et la signature de `wintun.dll` ;
+  - coupe proprement les connexions VPN ;
+  - remplace les fichiers de Program Files, avec retour en arrière en cas d'échec, puis redémarre.
+  
+  L'application suit la progression puis se relance sur la nouvelle version. Seul un administrateur peut lancer la mise à jour pendant que les VPN d'un autre compte sont actifs. Pour passer de 1.4.0 à 1.5.0, la version installée se met encore à jour avec `install.ps1` ; elle se mettra à jour seule à partir de la version suivante.
+
 ## [1.4.0] - 2026-12-14
 
 ### Ajouté
