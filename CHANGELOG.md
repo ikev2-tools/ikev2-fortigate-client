@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.2] - 2026-12-17
+
+### Corrigé
+- **Linux** : les icônes dessinées sont maintenant centrées dans leur case. Le cadenas de l'état de connexion, le bouclier du logo et les autres icônes plus hautes que larges étaient décalés d'environ 3 px vers la gauche dans leur pastille ronde (#3).
+
 ## [1.5.1] - 2026-12-15
 
 ### Modifié
