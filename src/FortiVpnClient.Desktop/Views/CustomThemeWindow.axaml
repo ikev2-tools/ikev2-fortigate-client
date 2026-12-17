@@ -21,7 +21,7 @@
         <!-- En-tête -->
         <StackPanel Orientation="Horizontal" Margin="0,0,0,10" Spacing="12">
             <Border Width="38" Height="38" CornerRadius="12" Background="{DynamicResource RoseGradient}">
-                <Path Classes="icon" Data="{x:Static t:Icons.Palette}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+                <t:IconPath Classes="icon" Data="{x:Static t:Icons.Palette}" Width="18" Height="18" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
             </Border>
             <TextBlock l:L.Key="ColorsTitle" FontSize="19" FontWeight="SemiBold" Foreground="{DynamicResource RoseDeep}"
                        VerticalAlignment="Center"/>

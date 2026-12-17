@@ -18,7 +18,7 @@
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,28">
                     <Border Width="44" Height="44" CornerRadius="14" Background="{DynamicResource RoseGradient}"
                             BoxShadow="{DynamicResource SoftShadow}">
-                        <Path Classes="icon" Data="{x:Static t:Icons.Shield}" Width="22" Height="22"
+                        <t:IconPath Classes="icon" Data="{x:Static t:Icons.Shield}" Width="22" Height="22"
                               Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
                     </Border>
                     <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
@@ -32,13 +32,13 @@
                     <TextBlock Classes="section" l:L.Key="Connections" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button x:Name="ImportButton" Classes="icon" Click="Import_Click" l:L.Tip="ImportTip">
-                            <Path Classes="icon" Data="{x:Static t:Icons.Import}" Width="15" Height="15" StrokeThickness="2"/>
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Import}" Width="15" Height="15" StrokeThickness="2"/>
                         </Button>
                         <Button x:Name="ExportButton" Classes="icon" Click="Export_Click" l:L.Tip="ExportTip">
-                            <Path Classes="icon" Data="{x:Static t:Icons.Export}" Width="15" Height="15" StrokeThickness="2"/>
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Export}" Width="15" Height="15" StrokeThickness="2"/>
                         </Button>
                         <Button x:Name="AddButton" Classes="icon" Click="AddProfile_Click" l:L.Tip="AddConnection">
-                            <Path Classes="icon" Data="{x:Static t:Icons.Plus}" Width="15" Height="15" StrokeThickness="2.2"/>
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Plus}" Width="15" Height="15" StrokeThickness="2.2"/>
                         </Button>
                     </StackPanel>
                 </Grid>
@@ -79,7 +79,7 @@
                         <Button Grid.Row="1" Grid.ColumnSpan="3" Classes="link" HorizontalAlignment="Left" Margin="-8,8,0,0"
                                 Click="About_Click" l:L.Tip="AboutTip">
                             <StackPanel Orientation="Horizontal" Spacing="5">
-                                <Path Classes="icon" Data="{x:Static t:Icons.Info}" Width="12" Height="12"/>
+                                <t:IconPath Classes="icon" Data="{x:Static t:Icons.Info}" Width="12" Height="12"/>
                                 <TextBlock l:L.Key="About"/>
                             </StackPanel>
                         </Button>
@@ -90,7 +90,7 @@
                 <Button x:Name="UpdatePill" DockPanel.Dock="Bottom" Classes="pill" Margin="0,12,0,0"
                         HorizontalAlignment="Stretch" IsVisible="False" Click="About_Click" l:L.Tip="UpdatePillTip">
                     <StackPanel Orientation="Horizontal" Spacing="6">
-                        <Path Classes="icon" Data="{x:Static t:Icons.ArrowUp}" Width="12" Height="12" StrokeThickness="2.2"/>
+                        <t:IconPath Classes="icon" Data="{x:Static t:Icons.ArrowUp}" Width="12" Height="12" StrokeThickness="2.2"/>
                         <TextBlock x:Name="UpdatePillText"/>
                     </StackPanel>
                 </Button>
@@ -99,13 +99,13 @@
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0" Spacing="8">
                     <Button x:Name="EditButton" Classes="secondary" Click="EditProfile_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Path Classes="icon" Data="{x:Static t:Icons.Pencil}" Width="12" Height="12"/>
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Pencil}" Width="12" Height="12"/>
                             <TextBlock l:L.Key="Edit"/>
                         </StackPanel>
                     </Button>
                     <Button x:Name="DeleteButton" Classes="secondary" Click="DeleteProfile_Click">
                         <StackPanel Orientation="Horizontal" Spacing="6">
-                            <Path Classes="icon" Data="{x:Static t:Icons.Trash}" Width="12" Height="12"/>
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Trash}" Width="12" Height="12"/>
                             <TextBlock l:L.Key="Delete"/>
                         </StackPanel>
                     </Button>
@@ -121,7 +121,7 @@
                             <Grid ColumnDefinitions="Auto,*">
                                 <Panel Width="34" Height="34" Margin="0,0,10,0">
                                     <Border CornerRadius="17" Background="{DynamicResource RoseMist}">
-                                        <Path Classes="icon" Data="{x:Static t:Icons.Network}" Width="16" Height="16"/>
+                                        <t:IconPath Classes="icon" Data="{x:Static t:Icons.Network}" Width="16" Height="16"/>
                                     </Border>
                                     <!-- Pastille : verte = connectée, orange = connexion en cours -->
                                     <Ellipse Width="12" Height="12" HorizontalAlignment="Right" VerticalAlignment="Bottom"
@@ -161,7 +161,7 @@
                         <Panel Width="92" Height="92">
                             <Ellipse x:Name="StateHalo" Fill="{DynamicResource StateOff}" Opacity="0.18"/>
                             <Ellipse x:Name="StateDot" Width="66" Height="66" Fill="{DynamicResource StateOff}"/>
-                            <Path x:Name="StateIcon" Classes="icon" Data="{x:Static t:Icons.LockOpen}" Width="26" Height="26"
+                            <t:IconPath x:Name="StateIcon" Classes="icon" Data="{x:Static t:Icons.LockOpen}" Width="26" Height="26"
                                   Stroke="#FFFFFF" StrokeThickness="2.2"/>
                         </Panel>
 
@@ -174,7 +174,7 @@
                                 Click="Toggle_Click" MinWidth="170" FontSize="15" Padding="28,11"
                                 HorizontalContentAlignment="Center">
                             <StackPanel Orientation="Horizontal" Spacing="8">
-                                <Path x:Name="ToggleIcon" Classes="icon" Data="{x:Static t:Icons.Power}" Width="15" Height="15" StrokeThickness="2.2"/>
+                                <t:IconPath x:Name="ToggleIcon" Classes="icon" Data="{x:Static t:Icons.Power}" Width="15" Height="15" StrokeThickness="2.2"/>
                                 <TextBlock x:Name="ToggleText"/>
                             </StackPanel>
                         </Button>
@@ -185,7 +185,7 @@
                         <Border Background="{DynamicResource Blush}" CornerRadius="14" Padding="14,10" Margin="0,0,10,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Clock}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Clock}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
                                     <TextBlock Classes="caption" l:L.Key="Duration"/>
                                 </StackPanel>
                                 <TextBlock x:Name="StatDuration" Text="00:00:00" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -194,7 +194,7 @@
                         <Border Background="{DynamicResource Blush}" CornerRadius="14" Padding="14,10" Margin="0,0,10,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.ArrowUp}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.ArrowUp}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
                                     <TextBlock Classes="caption" l:L.Key="Sent"/>
                                 </StackPanel>
                                 <TextBlock x:Name="StatSent" Text="0 o" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -203,7 +203,7 @@
                         <Border Background="{DynamicResource Blush}" CornerRadius="14" Padding="14,10" Margin="0,0,10,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.ArrowDown}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.ArrowDown}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
                                     <TextBlock Classes="caption" l:L.Key="Received"/>
                                 </StackPanel>
                                 <TextBlock x:Name="StatReceived" Text="0 o" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -212,7 +212,7 @@
                         <Border Background="{DynamicResource Blush}" CornerRadius="14" Padding="14,10" Margin="0,0,10,0">
                             <StackPanel>
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Network}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Network}" Width="11" Height="11" Stroke="{DynamicResource InkSoft}"/>
                                     <TextBlock Classes="caption" l:L.Key="InternalIp"/>
                                 </StackPanel>
                                 <TextBlock x:Name="StatIp" Text="-" FontSize="17" FontWeight="SemiBold" Margin="0,2,0,0"/>
@@ -226,7 +226,7 @@
             <Border x:Name="ProblemPanel" Grid.Row="1" IsVisible="False" BorderThickness="1"
                     CornerRadius="16" Padding="16,12" Margin="0,16,0,0">
                 <Grid ColumnDefinitions="Auto,*">
-                    <Path x:Name="ProblemIcon" Classes="icon" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"/>
+                    <t:IconPath x:Name="ProblemIcon" Classes="icon" Width="18" Height="18" Margin="0,1,12,0" VerticalAlignment="Top"/>
                     <StackPanel Grid.Column="1">
                         <TextBlock x:Name="ProblemTitle" FontWeight="SemiBold" TextWrapping="Wrap" Foreground="{DynamicResource Ink}"/>
                         <TextBlock x:Name="ProblemAdvice" TextWrapping="Wrap" Margin="0,4,0,0" Foreground="{DynamicResource InkSoft}"/>
@@ -234,7 +234,7 @@
                         <Button x:Name="TrustServerButton" Classes="secondary" Click="TrustServer_Click"
                                 HorizontalAlignment="Left" Margin="0,10,0,0" IsVisible="False">
                             <StackPanel Orientation="Horizontal" Spacing="6">
-                                <Path Classes="icon" Data="{x:Static t:Icons.Shield}" Width="12" Height="12"/>
+                                <t:IconPath Classes="icon" Data="{x:Static t:Icons.Shield}" Width="12" Height="12"/>
                                 <TextBlock l:L.Key="TrustServer"/>
                             </StackPanel>
                         </Button>
@@ -250,25 +250,25 @@
                         <StackPanel Grid.Column="1" Orientation="Horizontal">
                             <Button Classes="link" Click="Status_Click" l:L.Tip="StatusTip">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Info}" Width="12" Height="12"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Info}" Width="12" Height="12"/>
                                     <TextBlock l:L.Key="Status"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="TestTunButton" Classes="link" Click="TestTun_Click" l:L.Tip="TestTunTip">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Flask}" Width="12" Height="12"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Flask}" Width="12" Height="12"/>
                                     <TextBlock Text="Test TUN"/>
                                 </StackPanel>
                             </Button>
                             <Button x:Name="TestIkeButton" Classes="link" Click="TestIke_Click" l:L.Tip="TestIkeTip">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Flask}" Width="12" Height="12"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Flask}" Width="12" Height="12"/>
                                     <TextBlock Text="Test IKE"/>
                                 </StackPanel>
                             </Button>
                             <Button Classes="link" Click="ClearLog_Click" l:L.Tip="ClearTip">
                                 <StackPanel Orientation="Horizontal" Spacing="5">
-                                    <Path Classes="icon" Data="{x:Static t:Icons.Erase}" Width="12" Height="12"/>
+                                    <t:IconPath Classes="icon" Data="{x:Static t:Icons.Erase}" Width="12" Height="12"/>
                                     <TextBlock l:L.Key="Clear"/>
                                 </StackPanel>
                             </Button>
@@ -285,10 +285,10 @@
                                     <Grid ColumnDefinitions="Auto,Auto,Auto,*">
                                         <Panel Classes="badge" Width="14" Height="14" VerticalAlignment="Top" Margin="0,2,9,0">
                                             <Ellipse Classes="badge"/>
-                                            <Path Classes="glyph glyph-info" Data="{x:Static t:Icons.Dot}"/>
-                                            <Path Classes="glyph glyph-success" Data="{x:Static t:Icons.Check}"/>
-                                            <Path Classes="glyph glyph-error" Data="{x:Static t:Icons.Close}"/>
-                                            <Path Classes="glyph glyph-security" Data="{x:Static t:Icons.ShieldSmall}"/>
+                                            <t:IconPath Classes="glyph glyph-info" Data="{x:Static t:Icons.Dot}"/>
+                                            <t:IconPath Classes="glyph glyph-success" Data="{x:Static t:Icons.Check}"/>
+                                            <t:IconPath Classes="glyph glyph-error" Data="{x:Static t:Icons.Close}"/>
+                                            <t:IconPath Classes="glyph glyph-security" Data="{x:Static t:Icons.ShieldSmall}"/>
                                             <TextBlock Classes="glyph-warning" Text="!"/>
                                         </Panel>
                                         <TextBlock Grid.Column="1" Classes="logtime" Text="{Binding Time}"/>
