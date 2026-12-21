@@ -153,9 +153,15 @@ public sealed class VpnHost
         return p;
     }
 
+    // Linux : lecture du coffre du service pour une connexion (remplaçable par les tests).
+    // Secrets : null = absent du coffre ; tableaux à effacer par l'appelant.
+    internal Func<Guid, VpnProfile?> VaultProfile { get; init; } = id => ProfileStore.LoadAll().FirstOrDefault(x => x.Id == id);
+    internal Func<Guid, byte[]?> VaultPsk { get; init; } = id => ProfileStore.HasPsk(id) ? ProfileStore.LoadPsk(id) : null;
+    internal Func<Guid, byte[]?> VaultPassword { get; init; } = id => ProfileStore.HasPassword(id) ? ProfileStore.LoadPassword(id) : null;
+
     private VpnProfile? LoadProfile(Guid id)
     {
-        var p = ProfileStore.LoadAll().FirstOrDefault(x => x.Id == id);
+        var p = VaultProfile(id);
         return p is null ? null : Remember(p);
     }
 
@@ -443,8 +449,14 @@ public sealed class VpnHost
     //  - Windows : envoyés par l'application (coffre de l'utilisateur) ;
     //  - Linux : lus dans le coffre du service, d'après l'identifiant (l'application n'a pas les secrets),
     //    si ce compte a le droit d'utiliser la connexion.
+    // Linux : ce que l'application envoie (identifiant, PSK, mot de passe) ne sert qu'à compléter ce qui MANQUE
+    // au coffre, pour cette connexion seulement (connexion partagée qu'un utilisateur ne peut pas modifier) :
+    // un secret enregistré n'est jamais remplacé, et rien n'est écrit dans le coffre.
     // Les secrets renvoyés appartiennent à l'appelant (effacés par la session ou le test).
-    private VpnProfile? ResolveProfile(Client c, IpcRequest r, out byte[]? psk, out byte[]? password)
+    private VpnProfile? ResolveProfile(Client c, IpcRequest r, out byte[]? psk, out byte[]? password) =>
+        ResolveProfile(c.IsAdmin, c.CallerId, r, out psk, out password);
+
+    internal VpnProfile? ResolveProfile(bool isAdmin, string callerId, IpcRequest r, out byte[]? psk, out byte[]? password)
     {
         psk = null;
         password = null;
@@ -452,37 +464,106 @@ public sealed class VpnHost
         {
             psk = r.Psk;
             password = r.PasswordUtf16;
+            r.Identity = null;              // le profil envoyé contient déjà l'identifiant
             if (r.Profile is null) r.Wipe();
             else r.Profile.Owner = null;   // jamais fourni par l'application
             return r.Profile;
         }
 
-        r.Wipe();   // jamais de secrets fournis par l'application dans ce mode
-        Guid? id = r.ProfileId ?? r.Profile?.Id;
-        var profile = id is { } x ? LoadProfile(x) : null;
-        if (profile is null)
-        {
-            Log(Loc.T("Connexion inconnue du service : ignorée", "Connection unknown to the service: ignored"), caller: c.CallerId);
-            return null;
-        }
-        if (!CanUse(c.IsAdmin, c.CallerId, profile.Owner))
-        {
-            Log(Loc.T($"Connexion refusée : {Denied(null, profile.Owner, "connect")}", $"Connection refused: {Denied(null, profile.Owner, "connect")}"),
-                caller: c.CallerId);
-            return null;
-        }
+        // Saisis pour cette connexion seulement : repris de la requête (effacés à la fin s'ils ne servent pas)
+        byte[]? givenPsk = r.Psk, givenPassword = r.PasswordUtf16;
+        string? givenIdentity = r.Identity;
+        r.Psk = null;
+        r.PasswordUtf16 = null;
+        r.Identity = null;
+        r.Wipe();
         try
         {
-            psk = ProfileStore.LoadPsk(profile.Id);
-            password = ProfileStore.LoadPassword(profile.Id);
+            Guid? id = r.ProfileId ?? r.Profile?.Id;
+            var profile = id is { } x ? LoadProfile(x) : null;   // copie relue du coffre : modifiée en mémoire seulement
+            if (profile is null)
+            {
+                Log(Loc.T("Connexion inconnue du service : ignorée", "Connection unknown to the service: ignored"), caller: callerId);
+                return null;
+            }
+            if (!CanUse(isAdmin, callerId, profile.Owner))
+            {
+                Log(Loc.T($"Connexion refusée : {Denied(null, profile.Owner, "connect")}", $"Connection refused: {Denied(null, profile.Owner, "connect")}"),
+                    caller: callerId);
+                return null;
+            }
+
+            string? problem;
+            bool filled = false;
+            try
+            {
+                psk = VaultPsk(profile.Id);
+                password = VaultPassword(profile.Id);
+                problem = FillMissingForThisConnection(profile, ref psk, ref password, ref givenPsk, ref givenPassword, givenIdentity, out filled)
+                    ?? (psk is null ? Loc.T("PSK absente du coffre.", "PSK missing from the vault.")
+                        : password is null ? Loc.T("mot de passe absent du coffre.", "password missing from the vault.")
+                        : null);
+            }
+            catch (Exception ex) { problem = ex.Message; }
+
+            if (problem is not null)
+            {
+                if (psk is not null) Array.Clear(psk);
+                if (password is not null) Array.Clear(password);
+                psk = password = null;
+                Log(Loc.T($"Connexion « {profile.Name} » impossible : {problem}", $"Connection \"{profile.Name}\" not possible: {problem}"), about: profile.Id);
+                return null;
+            }
+            if (filled)
+                Log(Loc.T("Secrets saisis pour cette connexion seulement (non enregistrés)", "Secrets entered for this connection only (not saved)"),
+                    about: profile.Id);
+            return profile;
         }
-        catch (Exception ex)
+        finally
         {
-            if (psk is not null) Array.Clear(psk);
-            Log(Loc.T($"Secrets de « {profile.Name} » illisibles : {ex.Message}", $"Secrets of \"{profile.Name}\" unreadable: {ex.Message}"), about: profile.Id);
-            return null;
+            if (givenPsk is not null) Array.Clear(givenPsk);           // non utilisés
+            if (givenPassword is not null) Array.Clear(givenPassword);
         }
-        return profile;
+    }
+
+    // Complète ce qui manque au coffre avec ce que l'utilisateur a saisi pour cette connexion :
+    //  - identifiant : seulement si celui du profil est vide (même contrôle que VpnProfile.Validate, 128 caractères au plus) ;
+    //  - PSK / mot de passe : seulement s'ils sont absents du coffre (un secret enregistré gagne toujours).
+    // Un secret utilisé passe de given* à psk / password (given* = null) ; les autres restent à effacer par l'appelant.
+    // Renvoie un problème à afficher, ou null. filled : au moins une saisie utilisée.
+    internal static string? FillMissingForThisConnection(VpnProfile profile, ref byte[]? psk, ref byte[]? password,
+        ref byte[]? givenPsk, ref byte[]? givenPassword, string? givenIdentity, out bool filled)
+    {
+        filled = false;
+        if (givenIdentity is not null && string.IsNullOrWhiteSpace(profile.Identity))
+        {
+            string identity = givenIdentity.Trim();
+            if (identity.Length > 128 || identity.Any(ch => ch > 127 || char.IsControl(ch)))
+                return Loc.T("identifiant invalide (caractères ASCII simples, 128 au plus).", "invalid username (plain ASCII characters, 128 at most).");
+            // Mot de passe enregistré sans identifiant : il appartient au compte de celui qui l'a saisi, pas à
+            // l'identifiant que fournirait un autre utilisateur. On ne l'associe jamais à un identifiant saisi ici.
+            if (identity.Length > 0 && password is not null)
+                return Loc.T("un mot de passe est enregistré pour cette connexion mais pas d'identifiant : demande à un administrateur de la compléter (sudo fortivpn edit).",
+                             "a password is stored for this connection but no username: ask an administrator to complete it (sudo fortivpn edit).");
+            if (identity.Length > 0)
+            {
+                profile.Identity = identity;
+                filled = true;
+            }
+        }
+        if (psk is null && givenPsk is { Length: > 0 })
+        {
+            psk = givenPsk;
+            givenPsk = null;
+            filled = true;
+        }
+        if (password is null && givenPassword is { Length: > 0 })
+        {
+            password = givenPassword;
+            givenPassword = null;
+            filled = true;
+        }
+        return null;
     }
 
     private void Connect(Client c, IpcRequest r)
@@ -565,9 +646,14 @@ public sealed class VpnHost
         await SendAsync(c, new IpcEvent
         {
             Kind = IpcEventKind.Profiles, Profiles = profiles,
-            MissingPsk = missingPsk, MissingPassword = missingPassword
+            MissingPsk = missingPsk, MissingPassword = missingPassword,
+            ReadOnlyProfiles = ReadOnlyFor(c.IsAdmin, c.CallerId, profiles)
         });
     }
+
+    // Connexions que ce compte peut utiliser mais pas modifier (l'application le dit au lieu d'échouer à l'enregistrement)
+    internal static List<Guid> ReadOnlyFor(bool isAdmin, string callerId, IEnumerable<VpnProfile> profiles) =>
+        profiles.Where(p => CanUse(isAdmin, callerId, p.Owner) && !CanManage(isAdmin, callerId, p.Owner)).Select(p => p.Id).ToList();
 
     private async Task BroadcastProfilesAsync()
     {

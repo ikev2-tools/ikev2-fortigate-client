@@ -195,7 +195,7 @@ public partial class App : Application
         {
             var id = p.Id;
             var item = new NativeMenuItem(p.Name);
-            item.Click += async (_, _) => { _vm.SelectProfile(id); await _vm.ConnectAsync(id); };
+            item.Click += async (_, _) => { _vm.SelectProfile(id); await ConnectFromTrayAsync(id); };
             connect.Menu.Add(item);
         }
         connect.IsEnabled = _vm.ServiceAvailable && !_vm.IsTestRunning && connect.Menu.Items.Count > 0;
@@ -225,6 +225,23 @@ public partial class App : Application
         menu.Add(quit);
 
         _tray.Menu = menu;
+    }
+
+    // Connexion depuis le menu de l'icône : comme le bouton de la fenêtre, demande d'abord ce qui manque
+    // (pour cette connexion seulement si la connexion est partagée et que ce compte ne peut pas la modifier)
+    private async Task ConnectFromTrayAsync(Guid id)
+    {
+        if (_vm is null) return;
+        OneTimeSecrets? oneTime = null;
+        var profile = _vm.Profiles.FirstOrDefault(p => p.Id == id)?.Profile;
+        if (profile is not null && _window is not null && _vm.MissingParts(profile) is { Any: true } missing)
+        {
+            ShowMainWindow();
+            var dialog = new CompleteConnectionWindow(_vm, profile, missing, oneTime: _vm.IsReadOnly(profile));
+            if (!await dialog.ShowDialog<bool>(_window)) return;
+            oneTime = dialog.OneTime;
+        }
+        await _vm.ConnectAsync(id, oneTime);   // efface oneTime
     }
 
     // Notification du bureau (Linux : notify-send, s'il est installé)

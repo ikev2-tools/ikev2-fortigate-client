@@ -12,6 +12,17 @@ namespace FortiVpnClient.Desktop.ViewModels;
 
 public sealed record ProblemInfo(string StageLabel, string Cause, string Advice);
 
+// Linux : ce qui manque à une connexion partagée, saisi pour une connexion seulement (jamais enregistré).
+// null = rien à compléter. Psk en UTF-8, Password en UTF-16LE ; effacés après l'envoi.
+public sealed record OneTimeSecrets(string? Identity, byte[]? Psk, byte[]? Password)
+{
+    public void Wipe()
+    {
+        if (Psk is not null) Array.Clear(Psk);
+        if (Password is not null) Array.Clear(Password);
+    }
+}
+
 // Pilote le service VPN (sans droits admin). Plusieurs connexions peuvent être actives en même temps ;
 // la carte d'état montre celle qui est sélectionnée.
 // Où sont les connexions :
@@ -40,6 +51,7 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
     private readonly bool _preview;   // aperçu de développement : données factices, aucun service
     private HashSet<Guid> _missingPsk = new();        // connexions dont la PSK n'est pas saisie (Linux : d'après le service)
     private HashSet<Guid> _missingPassword = new();   // idem pour le mot de passe
+    private HashSet<Guid> _readOnly = new();          // Linux : connexions partagées que ce compte ne peut pas modifier
 
     public DesktopViewModel(bool preview = false)
     {
@@ -49,6 +61,7 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
         {
             _missingPsk = new HashSet<Guid>(e.MissingPsk ?? new());
             _missingPassword = new HashSet<Guid>(e.MissingPassword ?? new());
+            _readOnly = new HashSet<Guid>(e.ReadOnlyProfiles ?? new());
             SetProfiles(e.Profiles ?? new());
         });
         _client.ResultReceived += e => OnUi(() =>
@@ -119,6 +132,11 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
     public bool CanTest => ServiceAvailable && !_testRunning && !AnyActive;
     // Linux : les connexions sont gérées par le service, il doit être joignable pour les modifier
     public bool CanEditProfiles => !ServerSideProfiles || ServiceAvailable;
+
+    // Linux : connexion partagée (sans propriétaire) que ce compte peut utiliser mais pas modifier, exporter
+    // ni supprimer (root seulement : sudo fortivpn edit). Ce qui lui manque est demandé pour la connexion seulement.
+    public bool IsReadOnly(VpnProfile p) => ServerSideProfiles && _readOnly.Contains(p.Id);
+    public bool SelectedIsReadOnly => _selectedProfile is not null && IsReadOnly(_selectedProfile);
 
     public string NameOf(IpcSessionStatus s) =>
         Profiles.FirstOrDefault(p => p.Id == s.ProfileId)?.Name ?? s.ProfileName ?? "?";
@@ -193,7 +211,7 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
         foreach (var n in new[] { nameof(Status), nameof(IsConnected), nameof(IsConnecting), nameof(IsTestRunning),
                      nameof(CanConnectSelected), nameof(CanTest), nameof(AnyActive), nameof(AnyConnected),
                      nameof(Problem), nameof(ConnectedSince), nameof(ServiceAvailable), nameof(HasSelection),
-                     nameof(CanEditProfiles), nameof(ServerChanged) })
+                     nameof(CanEditProfiles), nameof(ServerChanged), nameof(SelectedIsReadOnly) })
             OnPropertyChanged(n);
     }
 
@@ -442,8 +460,10 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
     public void SelectProfile(Guid id) =>
         SelectedProfile = Profiles.FirstOrDefault(p => p.Id == id)?.Profile ?? SelectedProfile;
 
-    public Task ConnectAsync(Guid? id = null) => SendProfileCommandAsync(IpcCommand.Connect, id);
-    public Task TestIkeAsync() => SendProfileCommandAsync(IpcCommand.TestIke, null);
+    // oneTime : ce qui manque à une connexion partagée, saisi pour cette connexion seulement (Linux, jamais
+    // enregistré). Ses secrets sont effacés dans tous les cas.
+    public Task ConnectAsync(Guid? id = null, OneTimeSecrets? oneTime = null) => SendProfileCommandAsync(IpcCommand.Connect, id, oneTime);
+    public Task TestIkeAsync() => SendProfileCommandAsync(IpcCommand.TestIke, null, null);
 
     public async Task TestTunAsync()
     {
@@ -478,19 +498,32 @@ public sealed class DesktopViewModel : INotifyPropertyChanged, IDisposable
             AddLog(Tr.T("ServiceUnreachableCmd"));
     }
 
-    private async Task SendProfileCommandAsync(IpcCommand command, Guid? id)
+    private async Task SendProfileCommandAsync(IpcCommand command, Guid? id, OneTimeSecrets? oneTime)
     {
         var profile = id is { } x ? Profiles.FirstOrDefault(p => p.Id == x)?.Profile : _selectedProfile;
-        if (profile is null) { AddLog(Tr.T("PickProfile")); return; }
-        if (!ServiceAvailable) { AddLog(Tr.T("ServiceDown")); return; }
-        if (command == IpcCommand.TestIke ? !CanTest
-            : _testRunning || _sessions.GetValueOrDefault(profile.Id)?.State is "Connected" or "Connecting" or "Disconnecting")
+        string? refusal =
+            profile is null ? "PickProfile"
+            : !ServiceAvailable ? "ServiceDown"
+            : (command == IpcCommand.TestIke ? !CanTest
+               : _testRunning || _sessions.GetValueOrDefault(profile.Id)?.State is "Connected" or "Connecting" or "Disconnecting")
+                ? (command == IpcCommand.TestIke ? "TestNeedsIdle" : "Busy")
+            : null;
+        if (refusal is not null)
         {
-            AddLog(Tr.T(command == IpcCommand.TestIke ? "TestNeedsIdle" : "Busy"));
+            oneTime?.Wipe();
+            AddLog(Tr.T(refusal));
             return;
         }
 
-        var request = new IpcRequest { Command = command, Profile = profile, ProfileId = profile.Id };
+        var request = new IpcRequest { Command = command, Profile = profile, ProfileId = profile!.Id };
+        if (ServerSideProfiles && oneTime is not null)
+        {
+            // Le service ne s'en sert que pour ce qui manque à son coffre, et ne l'enregistre pas
+            request.Identity = oneTime.Identity;
+            request.Psk = oneTime.Psk;
+            request.PasswordUtf16 = oneTime.Password;   // effacés par l'envoi
+        }
+        else oneTime?.Wipe();
         if (!ServerSideProfiles)
         {
             try

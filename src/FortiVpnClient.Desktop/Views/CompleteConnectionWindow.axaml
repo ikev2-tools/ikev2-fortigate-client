@@ -31,7 +31,7 @@
                     <TextBlock Classes="label" l:L.Key="Password"/>
                     <TextBox x:Name="PasswordBox" PasswordChar="•"/>
                 </StackPanel>
-                <TextBlock Classes="hint" Margin="2,10,0,0" l:L.Key="CompleteSecretsHint"/>
+                <TextBlock x:Name="HintText" Classes="hint" Margin="2,10,0,0" TextWrapping="Wrap"/>
             </StackPanel>
         </Border>
 
@@ -42,7 +42,7 @@
 
         <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,18,0,0" Spacing="10">
             <Button Classes="secondary" IsCancel="True" Padding="18,8" Click="Cancel_Click" l:L.Key="Cancel"/>
-            <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Padding="22,9" FontSize="14" Click="Save_Click" l:L.Key="SaveAndConnect"/>
+            <Button x:Name="SaveButton" Classes="primary" IsDefault="True" Padding="22,9" FontSize="14" Click="Save_Click"/>
         </StackPanel>
     </StackPanel>
 </Window>

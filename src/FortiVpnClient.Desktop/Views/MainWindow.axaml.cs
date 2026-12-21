@@ -200,9 +200,17 @@ public partial class MainWindow : Window
         bool selectedActive = connected || selectedBusy;
         AddButton.IsEnabled = _vm.CanEditProfiles;
         ImportButton.IsEnabled = _vm.CanEditProfiles;
-        ExportButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection;
-        EditButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection && !selectedActive;
-        DeleteButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection && !selectedActive;
+        // Connexion partagée que ce compte ne peut pas modifier (Linux) : root seulement, dit par l'infobulle
+        bool readOnly = _vm.SelectedIsReadOnly;
+        ExportButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection && !readOnly;
+        EditButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection && !selectedActive && !readOnly;
+        DeleteButton.IsEnabled = _vm.CanEditProfiles && _vm.HasSelection && !selectedActive && !readOnly;
+        string? readOnlyTip = readOnly ? Tr.F("SharedReadOnlyTip", _vm.SelectedProfile!.Name) : null;
+        foreach (var b in new[] { EditButton, DeleteButton })
+        {
+            ToolTip.SetTip(b, readOnlyTip);
+            ToolTip.SetShowOnDisabled(b, readOnly);
+        }
         EmptyHint.IsVisible = _vm.Profiles.Count == 0;
     }
 
@@ -224,7 +232,7 @@ public partial class MainWindow : Window
 
     private async void ProfileList_DoubleTapped(object? sender, TappedEventArgs e)
     {
-        if (_vm.CanEditProfiles && _vm.HasSelection && !_vm.IsConnected && !_vm.IsConnecting)
+        if (_vm.CanEditProfiles && _vm.HasSelection && !_vm.SelectedIsReadOnly && !_vm.IsConnected && !_vm.IsConnecting)
             await OpenEditorAsync(_vm.SelectedProfile);
     }
 
@@ -416,19 +424,22 @@ public partial class MainWindow : Window
     {
         if (_vm.IsConnected || _vm.IsConnecting) { await _vm.DisconnectAsync(); return; }
 
-        // Connexion : si des informations manquent (connexion importée), les demander d'abord
+        // Connexion : si des informations manquent (connexion importée), les demander d'abord.
+        // Connexion partagée que ce compte ne peut pas modifier (Linux) : pour cette connexion seulement.
         var profile = _vm.SelectedProfile;
+        OneTimeSecrets? oneTime = null;
         if (profile is not null)
         {
             var missing = _vm.MissingParts(profile);
             if (missing.Any)
             {
-                var dialog = new CompleteConnectionWindow(_vm, profile, missing);
+                var dialog = new CompleteConnectionWindow(_vm, profile, missing, oneTime: _vm.IsReadOnly(profile));
                 bool completed = await dialog.ShowDialog<bool>(this);
                 if (!completed) return;
+                oneTime = dialog.OneTime;
             }
         }
-        await _vm.ConnectAsync();
+        await _vm.ConnectAsync(profile?.Id, oneTime);   // efface oneTime (la connexion choisie, même si la sélection a changé)
     }
 
     private void ClearLog_Click(object? sender, RoutedEventArgs e) => _vm.Log.Clear();

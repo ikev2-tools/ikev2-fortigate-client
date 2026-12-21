@@ -108,6 +108,11 @@ public sealed class IpcRequest
     public byte[]? Psk { get; set; }              // base64 dans le JSON ; effacé après usage
     public byte[]? PasswordUtf16 { get; set; }    // idem
 
+    // Linux, Connect / TestIke : identifiant saisi pour cette connexion seulement (connexion partagée dont
+    // l'identifiant est vide). Comme Psk / PasswordUtf16 dans ce mode, il ne sert qu'à compléter ce qui manque
+    // au coffre du service et n'est jamais enregistré. Ignoré sous Windows (le profil envoyé le contient).
+    public string? Identity { get; set; }
+
     // Export/import du format .fvpn (Linux) : mot de passe de protection du fichier choisi par l'utilisateur,
     // et contenu chiffré du fichier à importer. BundleData est effacé après usage (déjà chiffré, mais par prudence).
     public string? Passphrase { get; set; }       // ExportProfile, ImportBundle
@@ -133,6 +138,9 @@ public sealed class IpcEvent
     public List<VpnProfile>? Profiles { get; set; }   // Profiles : connexions du coffre du service (sans secrets)
     public List<Guid>? MissingPsk { get; set; }       // Profiles : connexions dont la PSK n'est pas encore saisie
     public List<Guid>? MissingPassword { get; set; }  // Profiles : connexions dont le mot de passe n'est pas saisi
+    // Profiles : connexions que ce compte peut utiliser mais pas modifier (partagées : administrateurs seulement).
+    // Absent (ancien service) : toutes modifiables, comme avant.
+    public List<Guid>? ReadOnlyProfiles { get; set; }
     public Guid? RequestId { get; set; }              // Result : requête concernée
     public bool Ok { get; set; }
     public List<string>? Errors { get; set; }
