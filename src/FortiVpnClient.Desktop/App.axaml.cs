@@ -26,6 +26,7 @@ public partial class App : Application
     private DesktopViewModel? _vm;
     private MainWindow? _window;
     private TrayIcon? _tray;
+    private string? _traySignature;   // contenu du menu affiché (reconstruit seulement s'il change)
     private WindowIcon? _iconOn, _iconOff;
     private bool _quitting;
 
@@ -168,6 +169,19 @@ public partial class App : Application
             : Tr.T("TrayDisconnected");
         _tray.ToolTipText = $"{AppInfo.DisplayName} : {state}";
 
+        // Le service envoie l'état toutes les secondes une fois connecté (compteurs). Remplacer le menu à chaque fois
+        // le casse sous Linux : le bureau recharge le menu affiché, qui s'ouvre une fois sur deux, et un clic vise une
+        // entrée de l'ancien menu (« Déconnecter » sans effet). On ne le reconstruit donc que si son contenu change.
+        var active = _vm.ActiveSessions;
+        string signature = string.Join("\n", new[]
+            {
+                state, Tr.T("Connect"), _vm.ServiceAvailable.ToString(), _vm.IsTestRunning.ToString()
+            }
+            .Concat(_vm.Profiles.Select(p => $"p {p.Id} {p.IsActive} {p.Name}"))
+            .Concat(active.Select(s => $"s {s.ProfileId} {_vm.NameOf(s)}")));
+        if (signature == _traySignature && _tray.Menu is not null) return;
+        _traySignature = signature;
+
         var menu = new NativeMenu();
         menu.Add(new NativeMenuItem($"{AppInfo.DisplayName} — {state}") { IsEnabled = false });
         menu.Add(new NativeMenuItemSeparator());
@@ -187,7 +201,6 @@ public partial class App : Application
         connect.IsEnabled = _vm.ServiceAvailable && !_vm.IsTestRunning && connect.Menu.Items.Count > 0;
         menu.Add(connect);
 
-        var active = _vm.ActiveSessions;
         var disconnect = new NativeMenuItem(Tr.T("Disconnect")) { Menu = new NativeMenu() };
         foreach (var s in active)
         {
