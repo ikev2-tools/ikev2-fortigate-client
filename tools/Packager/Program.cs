@@ -99,7 +99,7 @@ internal static class Program
             "Architecture: amd64\n" +
             "Maintainer: FortiVpnClient\n" +
             $"Installed-Size: {sizeKb}\n" +
-            "Depends: iproute2, libfontconfig1\n" +
+            "Depends: iproute2, libfontconfig1, libssl3 | libssl3t64 | libssl1.1\n" +
             "Section: net\n" +
             "Priority: optional\n" +
             $"Description: {Desc}\n" +
@@ -140,7 +140,8 @@ internal static class Program
             "arch = x86_64\n" +
             "license = custom\n" +
             "depend = iproute2\n" +
-            "depend = fontconfig\n";
+            "depend = fontconfig\n" +
+            "depend = openssl\n";   // chiffrement .NET sous Linux (libssl)
 
         // .PKGINFO et .INSTALL en premier (racine), puis les fichiers (sans « / » initial)
         using var fs = File.Create(path);
