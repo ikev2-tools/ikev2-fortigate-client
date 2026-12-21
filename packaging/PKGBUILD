@@ -1,7 +1,7 @@
 # PKGBUILD Arch Linux — alternative au paquet .pkg.tar.gz déjà fourni.
 # Construit depuis l'archive binaire : place fortivpnclient-linux-x64.tar.gz à côté, puis : makepkg -si
 pkgname=fortivpnclient
-pkgver=1.5.2
+pkgver=1.5.3
 pkgrel=1
 pkgdesc="Client VPN IKEv2 pour FortiGate (interface graphique + service)"
 arch=('x86_64')

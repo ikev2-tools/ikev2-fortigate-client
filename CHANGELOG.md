@@ -2,6 +2,17 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.3] - 2026-12-21
+
+### Corrigé
+- **Linux, connexions partagées** : un utilisateur ne pouvait pas se connecter à une connexion partagée (créée en root avec `sudo fortivpn add`) à laquelle il manquait l'identifiant, la PSK ou le mot de passe. La fenêtre « Compléter » tentait de l'enregistrer et le service refusait (« Cette connexion est partagée entre les utilisateurs de l'ordinateur… »).
+  - Ce qui manque est maintenant demandé **pour cette connexion seulement** : c'est envoyé avec la demande de connexion et jamais enregistré. Un secret déjà enregistré par l'administrateur reste toujours celui utilisé.
+  - Un mot de passe enregistré sans identifiant n'est jamais associé à un identifiant saisi par un autre utilisateur.
+  - Ça marche aussi depuis « Se connecter » dans le menu de l'icône.
+  - Les boutons Modifier, Supprimer et Exporter sont grisés pour ces connexions, avec la commande à lancer en root (`sudo fortivpn edit "<nom>"`).
+- **Linux, menu de l'icône près de l'horloge** : une fois connecté, le menu s'ouvrait une fois sur deux et « Déconnecter » restait sans effet. Le menu était remplacé à chaque mise à jour des compteurs, toutes les secondes ; il n'est plus reconstruit que quand son contenu change.
+- **Paquets Linux** : ils dépendent maintenant d'OpenSSL (`libssl`). .NET s'en sert pour le chiffrement sous Linux, et une installation minimale sans OpenSSL plantait à la première connexion.
+
 ## [1.5.2] - 2026-12-17
 
 ### Corrigé
