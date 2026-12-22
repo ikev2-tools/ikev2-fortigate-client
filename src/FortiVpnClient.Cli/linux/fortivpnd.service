@@ -21,6 +21,8 @@ ReadWritePaths=-/etc/fortivpnclient
 ProtectHome=yes
 PrivateTmp=yes
 RuntimeDirectory=fortivpnd fortivpnclient
+# 711 : /run/fortivpnd doit rester traversable (socket root:fortivpn 660). Le même mode s'applique à
+# /run/fortivpnclient (verrous et état, root seulement) : le service le ramène lui-même à 700.
 RuntimeDirectoryMode=0711
 RuntimeDirectoryPreserve=yes
 ProtectKernelModules=yes

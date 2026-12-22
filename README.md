@@ -72,6 +72,7 @@ src/FortiVpnClient.Desktop   Linux interface (Avalonia)
 src/FortiVpnClient.Cli       Linux command line and daemon (fortivpn / fortivpnd)
 tests/FortiVpnClient.Tests   unit tests
 packaging/, tools/Packager   Linux packages (.deb, Arch)
+tools/ReleaseSigner          release signing (SHA256SUMS.txt.sig, offline key)
 ```
 
 ## Security
@@ -83,6 +84,29 @@ packaging/, tools/Packager   Linux packages (.deb, Arch)
 - The PSK is shared by every user of a FortiGate dial-up tunnel, so anyone who knows it could impersonate the gateway. The client therefore pins the gateway (trust on first use): the fingerprint is only stored after a full connection in which the gateway also proved knowledge of your password (MSCHAPv2 + final AUTH), and a mismatch stops the connection before the MSCHAPv2 exchange. Fingerprints are stored on the engine side (`%ProgramData%\FortiVpnClient`, admins only, ownership and permissions re-checked on every use; `/etc/fortivpnclient`, root only); an unreadable or tampered store blocks the connection. After a legitimate change, use "Trust the new server" (or `sudo fortivpn trust <name>`).
 - **Limit of PSK + EAP-MSCHAPv2**: an on-path attacker who knows the PSK *and* answers at the gateway's real address with the same identity passes the pin and receives the MSCHAPv2 response, which can be cracked offline. Only certificate-based gateway authentication closes this gap; use strong passwords meanwhile.
 - `wintun.dll` must carry a valid WireGuard LLC signature: it is checked at install time and before every load.
+
+### Signed updates
+
+From version 1.5.4 on, every release's `SHA256SUMS.txt` is signed (ECDSA P-256 / SHA-256) with an offline key kept only on the maintainer's computer, never on GitHub. The signature is the `SHA256SUMS.txt.sig` release asset. The in-app updater (portable app and the Windows service) checks it with the public key built into the app before trusting any checksum. If the signature is missing or invalid, the update is refused. There is no fallback to unsigned releases, so a compromised GitHub account cannot push an update.
+
+Public key (key id `2ab96daf56dd1923`):
+
+```
+-----BEGIN PUBLIC KEY-----
+MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAETu20J7DV8+lc0k5LpHER5omSQ4Bi
+xv1aqC1Rtf0HWoCjF4F16Z7spVa4fr03DwhdmCHK8pNRLyBlnBA5zP6vWA==
+-----END PUBLIC KEY-----
+```
+
+To check a download by hand, save that key as `fortivpnclient-update.pem` next to `SHA256SUMS.txt`, `SHA256SUMS.txt.sig` and the files you downloaded:
+
+```sh
+tail -n 1 SHA256SUMS.txt.sig | base64 -d > SHA256SUMS.txt.der        # the 2nd line is the DER signature, in base64
+openssl dgst -sha256 -verify fortivpnclient-update.pem -signature SHA256SUMS.txt.der SHA256SUMS.txt   # "Verified OK"
+sha256sum -c --ignore-missing SHA256SUMS.txt
+```
+
+From a clone of the repository you can also run `dotnet run --project tools/ReleaseSigner -- verify SHA256SUMS.txt SHA256SUMS.txt.sig`. It checks against the keys built into the app.
 
 Found a vulnerability? Please open a private security advisory on GitHub rather than a public issue.
 

@@ -86,7 +86,8 @@ public class InstalledUpdateTests : IDisposable
               "assets": [
                 { "name": "FortiVpnClient-1.5.0-windows-installer.zip", "browser_download_url": "{{Download}}v1.5.0/FortiVpnClient-1.5.0-windows-installer.zip", "size": 60000000 },
                 { "name": "FortiVpnClient-1.5.0-windows-portable.zip", "browser_download_url": "{{Download}}v1.5.0/FortiVpnClient-1.5.0-windows-portable.zip", "size": 50000000 },
-                { "name": "SHA256SUMS.txt", "browser_download_url": "{{Download}}v1.5.0/SHA256SUMS.txt", "size": 600 } ] }
+                { "name": "SHA256SUMS.txt", "browser_download_url": "{{Download}}v1.5.0/SHA256SUMS.txt", "size": 600 },
+                { "name": "SHA256SUMS.txt.sig", "browser_download_url": "{{Download}}v1.5.0/SHA256SUMS.txt.sig", "size": 120 } ] }
             """;
         var info = UpdateChecker.ParseRelease(json, new Version(1, 4, 0))!;
         Assert.Equal("FortiVpnClient-1.5.0-windows-installer.zip", UpdateInstaller.SelectAssets(info, UpdatePackage.Installer)!.Value.Package.Name);
@@ -417,10 +418,65 @@ public class InstalledUpdateTests : IDisposable
         Directory.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddHours(-2));
         Directory.SetLastWriteTimeUtc(other, DateTime.UtcNow.AddHours(-2));
 
-        Assert.Equal(1, UpdateInstaller.CleanupStaleStaging(TimeSpan.FromMinutes(30), tmp));
+        Assert.Equal(1, UpdateInstaller.CleanupStaleStaging(TimeSpan.FromMinutes(30), tmp, isTrusted: _ => true));
         Assert.False(Directory.Exists(old));
         Assert.True(Directory.Exists(recent));
         Assert.True(Directory.Exists(other));
+    }
+
+    [Fact]
+    public void Dossier_temporaire_cree_par_un_utilisateur_jamais_efface_par_defaut()
+    {
+        if (!OperatingSystem.IsWindows()) return;
+        // Créé par le compte des tests (droits hérités, propriétaire non administrateur) : un utilisateur a pu le
+        // préparer dans C:\Windows\Temp, le service ne doit pas y toucher
+        string tmp = Dir("tmp-untrusted");
+        string planted = Dir("tmp-untrusted", "FortiVpnClient-update-" + new string('c', 32));
+        Directory.SetLastWriteTimeUtc(planted, DateTime.UtcNow.AddHours(-2));
+
+        Assert.Equal(0, UpdateInstaller.CleanupStaleStaging(TimeSpan.FromMinutes(30), tmp));
+        Assert.True(Directory.Exists(planted));
+        Assert.False(UpdateInstaller.IsTrustedStagingDirectory(new DirectoryInfo(planted)));
+    }
+
+    [Fact]
+    public void Effacement_sans_suivre_les_liens_a_toutes_les_profondeurs()
+    {
+        string outside = Dir("dehors");
+        Write(outside, "precieux.txt", "à garder");
+        string tree = Dir("arbre", "a", "b");
+        Write(tree, "x.txt", "x");
+        File.SetAttributes(Path.Combine(tree, "x.txt"), FileAttributes.ReadOnly);
+        string root = Path.Combine(_root, "arbre");
+
+        // Jonction (Windows, possible sans droits) ou lien symbolique (Linux) au fond de l'arbre, vers « dehors »
+        string link = Path.Combine(tree, "lien");
+        bool linked = TryCreateDirectoryLink(link, outside);
+
+        UpdateInstaller.DeleteTreeNoFollow(root);
+
+        Assert.False(Directory.Exists(root));
+        Assert.True(File.Exists(Path.Combine(outside, "precieux.txt")));   // cible du lien intacte
+        if (!linked) return;   // lien impossible à créer ici : seul l'effacement simple est vérifié
+        Assert.Equal("à garder", File.ReadAllText(Path.Combine(outside, "precieux.txt")));
+    }
+
+    private static bool TryCreateDirectoryLink(string link, string target)
+    {
+        try
+        {
+            if (!OperatingSystem.IsWindows())
+            {
+                Directory.CreateSymbolicLink(link, target);
+                return true;
+            }
+            var psi = new System.Diagnostics.ProcessStartInfo("cmd.exe") { UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true };
+            foreach (var a in new[] { "/c", "mklink", "/J", link, target }) psi.ArgumentList.Add(a);
+            using var p = System.Diagnostics.Process.Start(psi)!;
+            p.WaitForExit(10_000);
+            return p.ExitCode == 0 && new DirectoryInfo(link).LinkTarget is not null;
+        }
+        catch (Exception) { return false; }
     }
 
     // ------------------------------------------------------------------ assistant (service simulé)

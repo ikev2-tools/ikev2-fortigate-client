@@ -80,12 +80,23 @@ public sealed class TunAdapter : ITunDevice
     // Événement signalé quand un paquet est disponible
     public IntPtr ReadEvent => WintunNative.WintunGetReadWaitEvent(_session);
 
-    // Renvoie le prochain paquet IP sortant (vers le tunnel), ou null s'il n'y en a plus
+    private const int ErrorNoMoreItems = 259;     // anneau vide : cas normal
+    private const int ErrorBufferOverflow = 111;  // anneau d'envoi plein : ce paquet seulement
+
+    // Renvoie le prochain paquet IP sortant (vers le tunnel), ou null s'il n'y en a plus.
+    // Toute autre erreur (ERROR_HANDLE_EOF : adaptateur en cours de suppression, ERROR_INVALID_DATA : anneau
+    // corrompu...) est fatale : TunDeviceLostException, pour que la session se coupe au lieu de rester muette.
     public byte[]? TryReceive()
     {
         IntPtr p = WintunNative.WintunReceivePacket(_session, out uint size);
         if (p == IntPtr.Zero)
-            return null;
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (err == ErrorNoMoreItems)
+                return null;
+            throw new TunDeviceLostException(Loc.T($"Lecture WinTun impossible (erreur Windows {err}).",
+                                                   $"Cannot read from WinTun (Windows error {err})."));
+        }
 
         try
         {
@@ -116,7 +127,13 @@ public sealed class TunAdapter : ITunDevice
     {
         IntPtr p = WintunNative.WintunAllocateSendPacket(_session, (uint)packet.Length);
         if (p == IntPtr.Zero)
-            throw new InvalidOperationException(Loc.T("Anneau d'envoi plein : paquet ignoré.", "Send ring full: packet dropped."));
+        {
+            int err = Marshal.GetLastWin32Error();
+            if (err == ErrorBufferOverflow)
+                throw new InvalidOperationException(Loc.T("Anneau d'envoi plein : paquet ignoré.", "Send ring full: packet dropped."));
+            throw new TunDeviceLostException(Loc.T($"Écriture WinTun impossible (erreur Windows {err}).",
+                                                   $"Cannot write to WinTun (Windows error {err})."));
+        }
 
         Marshal.Copy(packet.ToArray(), 0, p, packet.Length);
         WintunNative.WintunSendPacket(_session, p);

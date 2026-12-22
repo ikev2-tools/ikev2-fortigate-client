@@ -24,6 +24,7 @@ public sealed class UnixSocketListener : IIpcListener
 
     private readonly Socket _socket;
     private readonly uint? _groupId;
+    private readonly RefusalLogLimiter _refusals = new();   // un compte refusé en boucle ne remplit pas le journal
 
     public string Description { get; }
 
@@ -61,8 +62,10 @@ public sealed class UnixSocketListener : IIpcListener
             string who = peer is { } q ? $"uid {q.Uid} (PID {q.Pid})" : Loc.T("inconnu", "unknown");
             if (!allowed)
             {
-                refused(Loc.T($"Connexion refusée : compte non autorisé ({who}). Ajoute-le au groupe « {IpcTransports.LinuxGroup} ».",
-                              $"Connection refused: unauthorized account ({who}). Add it to the \"{IpcTransports.LinuxGroup}\" group."));
+                string key = peer is { } k ? $"uid:{k.Uid}" : "?";   // par compte (le PID change à chaque essai)
+                if (_refusals.Filter(key, Loc.T($"Connexion refusée : compte non autorisé ({who}). Ajoute-le au groupe « {IpcTransports.LinuxGroup} ».",
+                                                $"Connection refused: unauthorized account ({who}). Add it to the \"{IpcTransports.LinuxGroup}\" group.")) is { } m)
+                    refused(m);
                 client.Dispose();
                 continue;
             }

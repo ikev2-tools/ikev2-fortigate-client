@@ -138,7 +138,7 @@ internal static class Connection
         }
         else
         {
-            var profile = Program.Find(target);
+            var profile = Program.Find(target, confirmOwned: false);   // déconnecter : sans risque
             chosen = all.Where(s => s.Id == profile.Id).ToList();
             if (chosen.Count == 0)
             {

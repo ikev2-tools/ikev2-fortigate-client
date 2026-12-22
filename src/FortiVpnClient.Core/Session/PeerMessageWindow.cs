@@ -20,6 +20,10 @@ internal sealed class PeerMessageWindow
     // Dernière réponse envoyée (null : requête sans réponse)
     public byte[]? LastReply { get; private set; }
 
+    // Seule une requête nouvelle prouve que le FortiGate est là : une retransmission ou un ancien numéro peut être
+    // un message authentique rejoué par un tiers (il ne doit pas maintenir en vie une session dont le pair a disparu)
+    public static bool ProvesLiveness(Verdict verdict) => verdict == Verdict.New;
+
     public Verdict Classify(uint msgId)
     {
         if (_expected is null)

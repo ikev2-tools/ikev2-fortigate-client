@@ -11,7 +11,11 @@ namespace FortiVpnClient.Core.Tunnel;
 
 public sealed record RoutePlan(IReadOnlyList<Ipv4Subnet> Routes, string Source, IReadOnlyList<string> Warnings,
     IReadOnlyList<string> VpnConflicts,    // réseaux laissés à une autre connexion active
-    bool FullTunnel = false);              // tout le trafic IPv4 passe par le tunnel (0.0.0.0/1 + 128.0.0.0/1)
+    bool FullTunnel = false,               // tout le trafic IPv4 passe par le tunnel (0.0.0.0/1 + 128.0.0.0/1)
+    IReadOnlyList<string>? InfrastructureWarnings = null);   // routes qui contiennent la passerelle ou le DNS du PC
+
+// Passerelles et serveurs DNS IPv4 configurés sur les cartes actives de ce PC (hors adaptateurs du VPN)
+public sealed record LocalServices(IReadOnlyList<IPAddress> Gateways, IReadOnlyList<IPAddress> DnsServers);
 
 // Choisit les routes à poser après la connexion, dans cet ordre :
 //  1. les réseaux ACCORDÉS par le FortiGate (TSr de sa réponse), s'ils sont précis ;
@@ -44,8 +48,10 @@ public static class RoutePlanner
 
     // Avertissement affiché à chaque connexion en tunnel complet (cause + « À faire »)
     public static string FullTunnelWarning => Loc.T(
-        "le FortiGate n'envoie pas de liste split tunnel : tout le trafic Internet de ce PC passe par le site pendant la connexion",
-        "the FortiGate sends no split-tunnel list: all Internet traffic from this PC goes through the site while connected");
+        "le FortiGate n'envoie pas de liste split tunnel : tout le trafic Internet IPv4 de ce PC passe par le site pendant la connexion ; " +
+        "l'IPv6 n'est pas concerné (il continue de sortir directement par ta connexion Internet)",
+        "the FortiGate sends no split-tunnel list: all IPv4 Internet traffic from this PC goes through the site while connected; " +
+        "IPv6 is not covered (it still goes out directly through your Internet connection)");
     public static string FullTunnelAdvice => Loc.T(
         "Pour ne router que certains réseaux, renseigne « Réseaux distants » dans le profil.",
         "To route only some networks, fill in \"Remote networks\" in the profile.");
@@ -60,12 +66,26 @@ public static class RoutePlanner
         new(0xF0000000, 4),    // 240.0.0.0/4 réservé + diffusion
     };
 
+    // Adresse dans une plage spéciale (jamais une source ou une destination légitime du tunnel)
+    public static bool IsReserved(uint address)
+    {
+        foreach (var r in Reserved)
+            if ((address & r.Mask) == r.Network)
+                return true;
+        return false;
+    }
+
+    // localServices : passerelles et serveurs DNS configurés sur ce PC (LocalServicesNow()). Une route du site
+    // qui en contient un est signalée nommément (InfrastructureWarnings) sans être refusée : refuser casserait des
+    // installations légitimes (DNS interne du site aussi configuré localement, plages qui se recouvrent), mais
+    // l'utilisateur doit savoir que sa box ou son DNS habituel sont détournés vers le site.
     public static RoutePlan? Plan(
         IReadOnlyList<Ipv4Subnet>? acceptedTs, IReadOnlyList<Ipv4Subnet>? splitSubnets,
         IPAddress server, out string? error,
         IReadOnlyList<Ipv4Subnet>? requested = null,
         IReadOnlyList<Ipv4Subnet>? localNetworks = null,
-        IReadOnlyList<TunnelClaim>? otherTunnels = null)
+        IReadOnlyList<TunnelClaim>? otherTunnels = null,
+        LocalServices? localServices = null)
     {
         error = null;
         if (acceptedTs is null || acceptedTs.Count == 0)
@@ -200,7 +220,19 @@ public static class RoutePlanner
                     $"le réseau du site {r} chevauche ton réseau local {local} : pendant la connexion, ces adresses vont vers le site et plus vers ta box ou tes appareils locaux",
                     $"the site network {r} overlaps your local network {local}: while connected, these addresses go to the site instead of your router or local devices"));
 
-        return new RoutePlan(routes, source, warnings, vpnConflicts);
+        var infrastructure = new List<string>();
+        foreach (var gw in localServices?.Gateways ?? [])
+            foreach (var r in routes.Where(r => r.Contains(gw)))
+                infrastructure.Add(Loc.T(
+                    $"le réseau du site {r} contient ta passerelle (box) {gw} : pendant la connexion, ce qui vise cette adresse part vers le site",
+                    $"the site network {r} contains your gateway (router) {gw}: while connected, traffic to this address goes to the site"));
+        foreach (var dns in localServices?.DnsServers ?? [])
+            foreach (var r in routes.Where(r => r.Contains(dns)))
+                infrastructure.Add(Loc.T(
+                    $"le réseau du site {r} contient ton serveur DNS habituel {dns} : pendant la connexion, tes requêtes DNS vers lui passent par le site (qui peut les voir ou y répondre)",
+                    $"the site network {r} contains your usual DNS server {dns}: while connected, your DNS queries to it go through the site (which can see or answer them)"));
+
+        return new RoutePlan(routes, source, warnings, vpnConflicts, InfrastructureWarnings: infrastructure);
     }
 
     // Tunnel complet : jamais en même temps qu'une autre connexion (ses réseaux et son FortiGate passeraient par
@@ -268,10 +300,13 @@ public static class RoutePlanner
     // (ni sur une interface active, ni sur une autre connexion de l'application). Une adresse déjà prise
     // détournerait le trafic de cette interface (ou la configuration la retirerait à l'autre).
     // Renvoie null si l'adresse convient, sinon le message d'erreur.
+    // localNetworks : réseaux locaux du PC (LocalNetworks()). Une IP interne DANS l'un d'eux (ex. le réseau de la
+    // box) masquerait un voisin du réseau local et rendrait le tunnel ambigu avec lui : refusée.
     public static string? CheckAssignedIp(
         IPAddress? ip, IPAddress server,
         IReadOnlyList<(string Interface, IPAddress Address)>? activeAddresses = null,
-        IReadOnlyList<TunnelClaim>? otherTunnels = null)
+        IReadOnlyList<TunnelClaim>? otherTunnels = null,
+        IReadOnlyList<Ipv4Subnet>? localNetworks = null)
     {
         if (ip is null || ip.AddressFamily != AddressFamily.InterNetwork)
             return Loc.T($"le FortiGate a attribué une adresse interne qui n'est pas IPv4 ({ip}) : refusé",
@@ -290,7 +325,38 @@ public static class RoutePlanner
             if (ip.Equals(address))
                 return Loc.T($"l'adresse interne attribuée ({ip}) est déjà utilisée par l'interface active « {name} » de ce PC : refusé",
                              $"the assigned internal address ({ip}) is already used by the active interface \"{name}\" on this PC: refused");
+        foreach (var local in localNetworks ?? [])
+            if (local.Contains(ip))
+                return Loc.T($"l'adresse interne attribuée ({ip}) fait partie de ton réseau local {local} : refusé",
+                             $"the assigned internal address ({ip}) is inside your local network {local}: refused");
         return null;
+    }
+
+    // Passerelles et serveurs DNS IPv4 des cartes actives (hors boucle locale et hors adaptateurs du VPN).
+    // Linux : les DNS sont ceux de /etc/resolv.conf (souvent 127.0.0.53, systemd-resolved : jamais routé).
+    public static LocalServices LocalServicesNow()
+    {
+        var gateways = new List<IPAddress>();
+        var dns = new List<IPAddress>();
+        foreach (var nic in NetworkInterface.GetAllNetworkInterfaces())
+        {
+            if (nic.OperationalStatus != OperationalStatus.Up
+                || nic.NetworkInterfaceType == NetworkInterfaceType.Loopback
+                || NetworkConfigurator.IsOurDevice(nic.Name))
+                continue;
+            try
+            {
+                var props = nic.GetIPProperties();
+                foreach (var g in props.GatewayAddresses)
+                    if (g.Address.AddressFamily == AddressFamily.InterNetwork && !g.Address.Equals(IPAddress.Any))
+                        gateways.Add(g.Address);
+                foreach (var d in props.DnsAddresses)
+                    if (d.AddressFamily == AddressFamily.InterNetwork)
+                        dns.Add(d);
+            }
+            catch (Exception ex) when (ex is NetworkInformationException or PlatformNotSupportedException) { }
+        }
+        return new LocalServices(gateways.Distinct().ToList(), dns.Distinct().ToList());
     }
 
     // Adresses IPv4 des interfaces actives de ce PC (y compris celles des autres connexions de l'application)

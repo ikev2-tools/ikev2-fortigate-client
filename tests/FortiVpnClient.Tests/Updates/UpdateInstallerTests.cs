@@ -41,9 +41,10 @@ public class UpdateInstallerTests : IDisposable
             Asset("FortiVpnClient-1.4.0-windows-installer.zip"),
             Asset("FortiVpnClient-1.4.0-windows-portable.zip", size: 50_000_000),
             Asset("SHA256SUMS.txt", size: 600),
+            Asset("SHA256SUMS.txt.sig", size: 120),
             """{ "name": 3 }""")));
         Assert.Equal("v1.4.0", info.Tag);
-        Assert.Equal(3, info.Assets!.Count);
+        Assert.Equal(4, info.Assets!.Count);
 
         var sel = UpdateInstaller.SelectAssets(info);
         Assert.NotNull(sel);
@@ -51,6 +52,7 @@ public class UpdateInstallerTests : IDisposable
         Assert.Equal(Download + "v1.4.0/FortiVpnClient-1.4.0-windows-portable.zip", sel.Value.Package.Url);
         Assert.Equal(50_000_000, sel.Value.Package.Size);
         Assert.Equal("SHA256SUMS.txt", sel.Value.Sums.Name);
+        Assert.Equal("SHA256SUMS.txt.sig", sel.Value.Signature.Name);
     }
 
     [Theory]

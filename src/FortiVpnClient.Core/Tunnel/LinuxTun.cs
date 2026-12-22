@@ -19,6 +19,9 @@ public sealed class LinuxTun : ITunDevice
     private const short IFF_NO_PI = 0x1000;
     private const short POLLIN = 0x0001;
     private const int EINTR = 4, EAGAIN = 11, ENODEV = 19;
+    // Erreurs d'écriture qui signifient « interface perdue » (supprimée, désactivée, descripteur détaché) ;
+    // les autres (ENOBUFS, ENOMEM...) ne concernent que ce paquet
+    private const int EIO = 5, ENXIO = 6, EBADF = 9, EBADFD = 77;
     private const int IfNameSize = 16;    // IFNAMSIZ
     private const int IfReqSize = 40;     // sizeof(struct ifreq) en 64 bits
     private const int MaxPacket = 65535;
@@ -72,7 +75,7 @@ public sealed class LinuxTun : ITunDevice
         if (r < 0)
         {
             if (Marshal.GetLastPInvokeError() == EINTR) return null;
-            throw new InvalidOperationException(Error(Loc.T("lecture de l'interface impossible", "cannot read from the interface")));
+            throw new TunDeviceLostException(Error(Loc.T("lecture de l'interface impossible", "cannot read from the interface")));
         }
 
         long n = read(_fd, _buffer, _buffer.Length);
@@ -80,7 +83,7 @@ public sealed class LinuxTun : ITunDevice
         {
             int err = Marshal.GetLastPInvokeError();
             if (err is EINTR or EAGAIN) return null;
-            throw new InvalidOperationException(Error(Loc.T("lecture de l'interface impossible", "cannot read from the interface")));
+            throw new TunDeviceLostException(Error(Loc.T("lecture de l'interface impossible", "cannot read from the interface")));
         }
         return n == 0 ? null : _buffer.AsSpan(0, (int)n).ToArray();
     }
@@ -89,7 +92,12 @@ public sealed class LinuxTun : ITunDevice
     {
         long n = write(_fd, packet.ToArray(), packet.Length);
         if (n < 0)
+        {
+            int err = Marshal.GetLastPInvokeError();
+            if (err is EIO or ENXIO or EBADF or EBADFD or ENODEV)
+                throw new TunDeviceLostException(Error(Loc.T("interface du tunnel perdue", "tunnel interface lost")));
             throw new InvalidOperationException(Error(Loc.T("paquet refusé par l'interface", "packet refused by the interface")));
+        }
     }
 
     public void Dispose()

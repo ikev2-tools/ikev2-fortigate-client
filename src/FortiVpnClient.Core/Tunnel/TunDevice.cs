@@ -15,6 +15,13 @@ public interface ITunDevice : IDisposable
     void Send(ReadOnlySpan<byte> packet);
 }
 
+// Interface du tunnel inutilisable (supprimée, session WinTun terminée, anneau corrompu) : erreur FATALE pour la
+// session, à distinguer d'un paquet refusé (InvalidOperationException : anneau plein, ce paquet seulement)
+public sealed class TunDeviceLostException : System.IO.IOException
+{
+    public TunDeviceLostException(string message) : base(message) { }
+}
+
 public static class TunDevice
 {
     // Une interface par connexion :

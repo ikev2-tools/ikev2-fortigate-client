@@ -52,6 +52,11 @@ public sealed class VpnWindowsService : ServiceBase
                 await Task.Delay(2000);
             }
             UpdateInstaller.CleanupLeftovers(dir);
+            // Dossiers de préparation laissés par l'assistant : dossier protégé de ProgramData (cas normal), et
+            // dossier temporaire du service (anciennes versions, ou ProgramData non sûr) où seuls les dossiers
+            // protégés créés par le service sont effacés (voir CleanupStaleStaging)
+            if (InstalledUpdate.ServiceStagingRoot() is { } stagingRoot)
+                UpdateInstaller.CleanupStaleStaging(TimeSpan.FromMinutes(30), stagingRoot);
             UpdateInstaller.CleanupStaleStaging(TimeSpan.FromMinutes(30));
         }
         catch (Exception ex)

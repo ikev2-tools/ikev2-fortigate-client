@@ -106,6 +106,10 @@ public sealed class TcpIkeChannel : IkeChannel
 {
     private static readonly byte[] StreamPrefix = "IKETCP"u8.ToArray();
     private const int MaxQueued = 4096;
+    // Plafond en octets de la file (4096 trames x 64 Ko feraient 256 Mo) : au-delà, trame abandonnée comme
+    // lorsque la file est pleine (DropWrite). 4 Mo laissent largement passer un débit normal.
+    internal const long MaxQueuedBytes = 4L * 1024 * 1024;
+    private long _queuedBytes;
 
     private readonly TcpClient _tcp;
     private readonly NetworkStream _stream;
@@ -173,7 +177,9 @@ public sealed class TcpIkeChannel : IkeChannel
     {
         try
         {
-            return await _inbound.Reader.ReadAsync(ct);
+            var packet = await _inbound.Reader.ReadAsync(ct);
+            Interlocked.Add(ref _queuedBytes, -packet.Data.Length);
+            return packet;
         }
         catch (ChannelClosedException ex)
         {
@@ -198,9 +204,14 @@ public sealed class TcpIkeChannel : IkeChannel
                     continue;   // trame vide : ignorée
                 var data = new byte[length - 2];
                 await _stream.ReadExactlyAsync(data, _cts.Token);
-                _inbound.Writer.TryWrite(data.Length == 1 && data[0] == 0xFF
+                var packet = data.Length == 1 && data[0] == 0xFF
                     ? new IkePacket(IkePacketKind.Keepalive, data)
-                    : Framing.Classify(data));
+                    : Framing.Classify(data);
+                // Plafond en octets : trame abandonnée si la file est déjà trop lourde (lecteur trop lent ou flot)
+                if (!TryReserve(ref _queuedBytes, packet.Data.Length, MaxQueuedBytes))
+                    continue;
+                if (!_inbound.Writer.TryWrite(packet))
+                    Interlocked.Add(ref _queuedBytes, -packet.Data.Length);   // file pleine en nombre : abandonnée aussi
             }
         }
         catch (EndOfStreamException) { error = new IOException(Loc.T("Le FortiGate a fermé la connexion TCP.", "The FortiGate closed the TCP connection.")); }
@@ -211,6 +222,15 @@ public sealed class TcpIkeChannel : IkeChannel
         {
             _inbound.Writer.TryComplete(error);
         }
+    }
+
+    // Réserve size octets dans la file si le total reste sous le plafond (un seul écrivain : le lecteur du flux)
+    internal static bool TryReserve(ref long queued, int size, long cap)
+    {
+        if (Interlocked.Read(ref queued) + size > cap)
+            return false;
+        Interlocked.Add(ref queued, size);
+        return true;
     }
 
     public override void Dispose()

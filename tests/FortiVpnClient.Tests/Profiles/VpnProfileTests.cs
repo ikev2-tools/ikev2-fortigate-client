@@ -27,6 +27,44 @@ public class VpnProfileTests
     }
 
     [Theory]
+    [InlineData("Site\u001b[31m rouge")]   // séquence ANSI
+    [InlineData("Site\nFaux journal")]    // fausse ligne de journal
+    [InlineData("Site\u0000")]
+    [InlineData("Site\u009b")]            // CSI C1
+    [InlineData("Site \u202Etxt.exe")]    // inversion du sens d'écriture
+    public void Nom_avec_caractere_de_controle_refuse(string name)
+    {
+        var p = Valid();
+        p.Name = name;
+        Assert.Contains(p.Validate(), e => e.Contains("contrôle") || e.Contains("control"));
+    }
+
+    [Fact]
+    public void Nom_accentue_et_emoji_acceptes()
+    {
+        var p = Valid();
+        p.Name = "Siège — Lyon 🚀";
+        Assert.Empty(p.Validate());
+    }
+
+    [Fact]
+    public void Nom_identifiant_et_sous_reseaux_limites()
+    {
+        var p = Valid();
+        p.Name = new string('n', VpnProfile.MaxNameLength + 1);
+        p.Identity = new string('i', VpnProfile.MaxIdentityLength + 1);
+        p.Subnets = Enumerable.Range(0, VpnProfile.MaxSubnets + 1).Select(i => $"10.{i / 256}.{i % 256}.0/24").ToList();
+        var errors = p.Validate();
+        Assert.Contains(errors, e => e.Contains("nom") && e.Contains("64"));
+        Assert.Contains(errors, e => e.Contains("identifiant") && e.Contains("128"));
+        Assert.Contains(errors, e => e.Contains("128 sous-réseaux"));
+
+        p = Valid();
+        p.Identity = new string('i', VpnProfile.MaxIdentityLength);
+        Assert.Empty(p.Validate());
+    }
+
+    [Theory]
     [InlineData("pas un serveur!")]
     [InlineData("1.2.3.4'; calc")]
     public void Serveur_invalide(string server)

@@ -8,6 +8,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using FortiVpnClient.Core.Localization;
+using FortiVpnClient.Core.Security;
 using FortiVpnClient.Core.Tunnel;
 
 namespace FortiVpnClient.Core.Updates;
@@ -49,7 +50,8 @@ public sealed class PreparedUpdate : IDisposable
 // Installation d'une nouvelle version portable (Windows) depuis la publication GitHub :
 //  1. téléchargement HTTPS du zip portable et de SHA256SUMS.txt, uniquement depuis ce dépôt sur github.com
 //     (redirections suivies à la main, seulement vers github.com et *.githubusercontent.com en https), tailles plafonnées ;
-//  2. empreinte SHA-256 du zip comparée à la ligne de SHA256SUMS.txt pour ce nom exact ;
+//  2. signature de SHA256SUMS.txt (SHA256SUMS.txt.sig, clé hors ligne du mainteneur, voir UpdateSignature) vérifiée,
+//     puis empreinte SHA-256 du zip comparée à la ligne de SHA256SUMS.txt pour ce nom exact ;
 //  3. décompression dans un dossier temporaire réservé aux administrateurs : archive plate, noms de fichiers simples
 //     uniquement (aucun chemin, aucun « .. »), FortiVpnClient.exe obligatoire, version du programme vérifiée,
 //     signature de wintun.dll vérifiée (WireGuard LLC) ;
@@ -124,14 +126,16 @@ public static class UpdateInstaller
         return list;
     }
 
-    // Zip (portable ou installable) et SHA256SUMS.txt de la publication : noms exacts, liens exacts vers ce dépôt,
-    // tailles plausibles. null si l'un des deux manque ou ne convient pas.
-    public static (ReleaseAsset Package, ReleaseAsset Sums)? SelectAssets(UpdateInfo info, UpdatePackage kind = UpdatePackage.Portable)
+    // Zip (portable ou installable), SHA256SUMS.txt et sa signature SHA256SUMS.txt.sig : noms exacts, liens exacts
+    // vers ce dépôt, tailles plausibles. null si l'un des trois manque ou ne convient pas.
+    public static (ReleaseAsset Package, ReleaseAsset Sums, ReleaseAsset Signature)? SelectAssets(UpdateInfo info,
+        UpdatePackage kind = UpdatePackage.Portable)
     {
         if (info.Tag is null || info.Assets is null) return null;
         var package = Find(info, PackageAssetName(kind, info.Latest), MaxPackageBytes);
         var sums = Find(info, SumsName, MaxSumsBytes);
-        return package is null || sums is null ? null : (package, sums);
+        var signature = Find(info, UpdateSignature.FileName, UpdateSignature.MaxFileBytes);
+        return package is null || sums is null || signature is null ? null : (package, sums, signature);
 
         static ReleaseAsset? Find(UpdateInfo info, string name, long max)
         {
@@ -259,24 +263,66 @@ public static class UpdateInstaller
         }
     }
 
+    // ------------------------------------------------------------------ signature de la publication
+
+    // Message quand la publication ne convient pas : zip ou empreintes absents, ou publication non signée
+    internal static string MissingAssetsMessage(UpdateInfo info, UpdatePackage kind)
+    {
+        bool hasSums = info.Assets?.Any(a => a.Name == SumsName) == true;
+        bool hasSignature = info.Assets?.Any(a => a.Name == UpdateSignature.FileName) == true;
+        if (hasSums && !hasSignature)
+            return Loc.T($"cette publication n'est pas signée ({UpdateSignature.FileName} absent) : mise à jour refusée. "
+                         + $"Si besoin, installez-la vous-même depuis la page de la publication : {info.Url}",
+                         $"this release is not signed ({UpdateSignature.FileName} missing): update refused. "
+                         + $"If needed, install it yourself from the release page: {info.Url}");
+        return kind == UpdatePackage.Installer
+            ? Loc.T("la publication ne contient pas la version installable pour Windows, son fichier d'empreintes (SHA256SUMS.txt) ou sa signature",
+                    "the release does not contain the Windows installable version, its checksum file (SHA256SUMS.txt) or its signature")
+            : Loc.T("la publication ne contient pas la version portable pour Windows, son fichier d'empreintes (SHA256SUMS.txt) ou sa signature",
+                    "the release does not contain the Windows portable version, its checksum file (SHA256SUMS.txt) or its signature");
+    }
+
+    // Vérifie la signature de SHA256SUMS.txt ; lève UpdateInstallException (FR/EN) si elle est absente ou invalide
+    internal static void VerifySumsSignature(byte[] sums, byte[] signatureFile, string releaseUrl) =>
+        VerifySumsSignature(sums, signatureFile, releaseUrl, UpdateSignature.TrustedKeys);
+
+    internal static void VerifySumsSignature(byte[] sums, byte[] signatureFile, string releaseUrl, IReadOnlyList<string> trustedKeys)
+    {
+        var result = UpdateSignature.Verify(sums, signatureFile, trustedKeys);
+        if (result == SignatureCheck.Valid) return;
+        string reasonFr = result switch
+        {
+            SignatureCheck.Malformed => "fichier de signature illisible",
+            SignatureCheck.UnknownKey => "signée par une clé inconnue",
+            _ => "signature invalide"
+        };
+        string reasonEn = result switch
+        {
+            SignatureCheck.Malformed => "unreadable signature file",
+            SignatureCheck.UnknownKey => "signed with an unknown key",
+            _ => "invalid signature"
+        };
+        throw new UpdateInstallException(Loc.T(
+            $"la signature de la publication est refusée ({reasonFr}) : mise à jour refusée, rien n'a été installé. "
+            + $"La publication a peut-être été modifiée ; voir la page de la publication : {releaseUrl}",
+            $"the release signature was rejected ({reasonEn}): update refused, nothing was installed. "
+            + $"The release may have been tampered with; see the release page: {releaseUrl}"));
+    }
+
     // ------------------------------------------------------------------ préparation (téléchargement + vérifications)
 
     // Télécharge, vérifie et décompresse la version portable (ou, pour le service, la version installable).
     // Rien n'est modifié dans le dossier de l'application.
     // Lève UpdateInstallException (message FR/EN) ou OperationCanceledException (annulation).
     public static async Task<PreparedUpdate> PrepareAsync(UpdateInfo info, IProgress<UpdateProgress>? progress, CancellationToken cancel,
-        UpdatePackage kind = UpdatePackage.Portable)
+        UpdatePackage kind = UpdatePackage.Portable, string? stagingRoot = null)
     {
         if (!info.IsNewer)
             throw new UpdateInstallException(Loc.T("cette version n'est pas plus récente", "this version is not newer"));
-        var (package, sums) = SelectAssets(info, kind)
-            ?? throw new UpdateInstallException(kind == UpdatePackage.Installer
-                ? Loc.T("la publication ne contient pas la version installable pour Windows ou son fichier d'empreintes (SHA256SUMS.txt)",
-                        "the release does not contain the Windows installable version or its checksum file (SHA256SUMS.txt)")
-                : Loc.T("la publication ne contient pas la version portable pour Windows ou son fichier d'empreintes (SHA256SUMS.txt)",
-                        "the release does not contain the Windows portable version or its checksum file (SHA256SUMS.txt)"));
+        var (package, sums, signature) = SelectAssets(info, kind)
+            ?? throw new UpdateInstallException(MissingAssetsMessage(info, kind));
 
-        string staging = CreateStagingDirectory();
+        string staging = CreateStagingDirectory(stagingRoot);   // service : dossier protégé de ProgramData
         try
         {
             using var total = CancellationTokenSource.CreateLinkedTokenSource(cancel);
@@ -286,10 +332,15 @@ public static class UpdateInstaller
                 using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };
                 using var http = new HttpMessageInvoker(handler);
 
-                // Empreintes publiées avec la version
+                // Empreintes publiées avec la version, et leur signature (clé hors ligne du mainteneur) vérifiée
+                // avant d'utiliser la moindre empreinte : jamais de repli sur une publication non signée
                 using var sumsBuffer = new MemoryStream();
                 await DownloadAsync(http, sums.Url, sumsBuffer, sums.Size, MaxSumsBytes, null, total.Token).ConfigureAwait(false);
-                string expected = FindHash(Encoding.UTF8.GetString(sumsBuffer.ToArray()), package.Name)
+                using var sigBuffer = new MemoryStream();
+                await DownloadAsync(http, signature.Url, sigBuffer, signature.Size, UpdateSignature.MaxFileBytes, null, total.Token).ConfigureAwait(false);
+                byte[] sumsBytes = sumsBuffer.ToArray();
+                VerifySumsSignature(sumsBytes, sigBuffer.ToArray(), info.Url);
+                string expected = FindHash(Encoding.UTF8.GetString(sumsBytes), package.Name)
                     ?? throw new UpdateInstallException(Loc.T($"aucune empreinte pour {package.Name} dans {SumsName}",
                                                                $"no checksum for {package.Name} in {SumsName}"));
 
@@ -663,9 +714,10 @@ public static class UpdateInstaller
     private const string StagingPrefix = "FortiVpnClient-update-";
     private static readonly Regex StagingName = new(@"^FortiVpnClient-update-[0-9a-f]{32}\z", RegexOptions.CultureInvariant);
 
-    internal static string CreateStagingDirectory()
+    // root : dossier où créer le dossier temporaire (service : %ProgramData%\FortiVpnClient, protégé) ; null = dossier temporaire
+    internal static string CreateStagingDirectory(string? root = null)
     {
-        string path = Path.Combine(Path.GetTempPath(), StagingPrefix + Guid.NewGuid().ToString("N"));
+        string path = Path.Combine(root ?? Path.GetTempPath(), StagingPrefix + Guid.NewGuid().ToString("N"));
         if (OperatingSystem.IsWindows() && IsElevatedWindows())
             CreatePrivateDirectoryWindows(path);
         else
@@ -692,17 +744,24 @@ public static class UpdateInstaller
     }
 
     // Dossiers temporaires de mises à jour précédentes (service : l'assistant ne peut pas effacer le dossier d'où il
-    // tourne) plus vieux que minAge, dans « root » (dossier temporaire par défaut). Jamais un lien ; jamais d'exception.
-    public static int CleanupStaleStaging(TimeSpan minAge, string? root = null)
+    // tourne) plus vieux que minAge, dans « root » (dossier temporaire par défaut). Jamais d'exception.
+    // Le service tourne en SYSTEM et son dossier temporaire peut être C:\Windows\Temp, où un utilisateur peut créer
+    // un dossier du même nom (avec des liens dedans). Seuls les dossiers dignes de confiance sont donc effacés
+    // (isTrusted ; par défaut sous Windows : propriétaire SYSTEM ou Administrateurs, droits protégés réservés à ces
+    // deux comptes, comme ceux créés par CreateStagingDirectory en administrateur : personne d'autre n'a pu y écrire),
+    // et l'effacement ne suit jamais un lien, à aucune profondeur (DeleteTreeNoFollow).
+    public static int CleanupStaleStaging(TimeSpan minAge, string? root = null, Func<DirectoryInfo, bool>? isTrusted = null)
     {
+        isTrusted ??= IsTrustedStagingDirectory;
         int deleted = 0;
         try
         {
             foreach (string dir in Directory.EnumerateDirectories(root ?? Path.GetTempPath(), StagingPrefix + "*"))
             {
                 var info = new DirectoryInfo(dir);
-                if (!StagingName.IsMatch(info.Name) || (info.Attributes & FileAttributes.ReparsePoint) != 0) continue;
+                if (!StagingName.IsMatch(info.Name) || IsLink(info)) continue;
                 if (DateTime.UtcNow - info.LastWriteTimeUtc < minAge) continue;
+                if (!isTrusted(info)) continue;
                 TryDeleteDirectory(dir);
                 if (!Directory.Exists(dir)) deleted++;
             }
@@ -711,9 +770,56 @@ public static class UpdateInstaller
         return deleted;
     }
 
+    // Windows : dossier créé par un administrateur ou SYSTEM avec des droits réservés (voir CreatePrivateDirectoryWindows).
+    // Ailleurs (non utilisé par un service) : accepté, l'effacement ne suivant de toute façon aucun lien.
+    internal static bool IsTrustedStagingDirectory(DirectoryInfo dir)
+    {
+        if (!OperatingSystem.IsWindows()) return true;
+        try
+        {
+            return !IsLink(dir) && ServerPinStore.IsTrustedSecurity(
+                dir.GetAccessControl(AccessControlSections.Owner | AccessControlSections.Access), requireProtected: true);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidOperationException) { return false; }
+    }
+
+    private static bool IsLink(FileSystemInfo info) =>
+        (info.Attributes & FileAttributes.ReparsePoint) != 0 || info.LinkTarget is not null;
+
+    // Efface un dossier et son contenu sans jamais suivre un lien : chaque entrée est examinée sans la suivre ; un
+    // lien (symbolique, jonction, ou tout point d'analyse) est supprimé en tant que lien, jamais parcouru.
+    internal static void DeleteTreeNoFollow(string path)
+    {
+        var dir = new DirectoryInfo(path);
+        if (!dir.Exists) return;
+        if (IsLink(dir)) { DeleteLink(dir); return; }
+        foreach (var entry in dir.EnumerateFileSystemInfos("*", new EnumerationOptions
+                 { RecurseSubdirectories = false, AttributesToSkip = 0, IgnoreInaccessible = false, ReturnSpecialDirectories = false }))
+        {
+            if (IsLink(entry)) DeleteLink(entry);
+            else if (entry is DirectoryInfo sub) DeleteTreeNoFollow(sub.FullName);
+            else
+            {
+                if ((entry.Attributes & FileAttributes.ReadOnly) != 0) entry.Attributes &= ~FileAttributes.ReadOnly;
+                File.Delete(entry.FullName);
+            }
+        }
+        Directory.Delete(path, recursive: false);
+    }
+
+    // Windows : un lien vers un dossier (jonction, lien symbolique de dossier) se supprime comme un dossier vide
+    // (RemoveDirectory retire le lien, pas la cible) ; Linux : unlink.
+    private static void DeleteLink(FileSystemInfo link)
+    {
+        if (OperatingSystem.IsWindows() && (link is DirectoryInfo || (link.Attributes & FileAttributes.Directory) != 0))
+            Directory.Delete(link.FullName, recursive: false);
+        else
+            File.Delete(link.FullName);
+    }
+
     internal static void TryDeleteDirectory(string path)
     {
-        try { if (Directory.Exists(path)) Directory.Delete(path, recursive: true); }
+        try { DeleteTreeNoFollow(path); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
     }
 

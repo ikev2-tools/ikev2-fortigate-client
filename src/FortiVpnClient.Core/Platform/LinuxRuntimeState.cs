@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net;
 using System.Runtime.Versioning;
 using FortiVpnClient.Core.Profiles;
+using FortiVpnClient.Core.Security;
 using FortiVpnClient.Core.Session;
 using FortiVpnClient.Core.Tunnel;
 
@@ -27,16 +28,48 @@ public static class LinuxRuntimeState
     private static string LockPath(Guid id) => Path.Combine(RunDir, $"{id}.lock");
     private static string StatusPath(Guid id) => Path.Combine(RunDir, $"{id}.status");
 
-    private static void EnsureDir() =>
+    private const UnixFileMode OwnerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+    private const UnixFileMode GroupOrOthers = UnixFileMode.GroupRead | UnixFileMode.GroupWrite | UnixFileMode.GroupExecute
+                                             | UnixFileMode.OtherRead | UnixFileMode.OtherWrite | UnixFileMode.OtherExecute;
+
+    // Dossier réservé à root (700). Personne d'autre ne le lit : « fortivpn status » se lance avec sudo, et
+    // l'application graphique passe par le service. Le service fortivpnd le crée en 711 (RuntimeDirectoryMode,
+    // commun avec /run/fortivpnd qui doit rester traversable pour le socket) : les droits sont resserrés ici.
+    private static void EnsureDir()
+    {
         Directory.CreateDirectory(RunDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        if (Environment.IsPrivilegedProcess && ServerPinStore.UnixOwner(RunDir) is null or 0
+            && (File.GetUnixFileMode(RunDir) & GroupOrOthers) != 0)
+            File.SetUnixFileMode(RunDir, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+    }
 
     // Verrou de la connexion (null : déjà lancée ailleurs). Relâché automatiquement si le processus meurt.
+    // Fichier 600 appartenant à root : un utilisateur qui connaît l'identifiant d'une connexion ne peut ni l'ouvrir
+    // ni le verrouiller pour bloquer cette connexion. Un fichier déjà présent mais douteux (lien, autre propriétaire,
+    // lisible par d'autres : ancienne version) est remplacé par un fichier neuf (un verrou pris dessus ne compte plus).
     public static FileStream? TryLock(Guid id)
     {
         EnsureDir();
-        try { return new FileStream(LockPath(id), FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+        string path = LockPath(id);
+        try
+        {
+            var info = new FileInfo(path);
+            if (info.LinkTarget is not null || (info.Exists && !IsTrustedLockFile(path)))
+                File.Delete(path);   // supprime l'entrée (jamais la cible d'un lien)
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.OpenOrCreate, Access = FileAccess.ReadWrite, Share = FileShare.None,
+            UnixCreateMode = OwnerOnly   // 600 dès la création
+        };
+        try { return new FileStream(path, options); }
         catch (IOException) { return null; }
     }
+
+    private static bool IsTrustedLockFile(string path) =>
+        ServerPinStore.UnixOwner(path) is null or 0 && (File.GetUnixFileMode(path) & GroupOrOthers) == 0;
 
     public static void Write(Guid id, string name, VpnSession s)
     {

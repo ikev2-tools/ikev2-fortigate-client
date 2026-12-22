@@ -131,6 +131,40 @@ public class OneTimeSecretsTests
     }
 
     [Fact]
+    public void Stored_Password_Is_Never_Paired_With_A_Given_Psk()
+    {
+        // Mot de passe enregistré (par root), PSK absente : celui qui fournit la PSK pourrait recevoir l'échange du
+        // mot de passe enregistré (faux FortiGate). Refus, saisies effacées, rien de renvoyé.
+        var vault = new FakeVault { Password = new byte[] { 7, 0 } };
+        vault.Stored.Identity = "root-set";
+        var logs = new List<string>();
+        var host = vault.Host(logs);
+        byte[] psk = { 1, 2 };
+
+        Assert.Null(host.ResolveProfile(false, Alice, Connect(vault.Stored.Id, null, psk, null), out var usedPsk, out var usedPwd));
+        Assert.Null(usedPsk);
+        Assert.Null(usedPwd);
+        Assert.Equal(new byte[2], psk);
+        lock (logs) Assert.Contains(logs, l => l.Contains("sudo fortivpn edit"));
+    }
+
+    [Fact]
+    public void Stored_Psk_With_A_Given_Password_Is_Allowed()
+    {
+        // L'inverse reste possible : l'utilisateur donne son propre mot de passe
+        var vault = new FakeVault { Psk = new byte[] { 9 } };
+        vault.Stored.Identity = "alice";
+        var host = vault.Host(new List<string>());
+        byte[] pwd = { 4, 0 };
+
+        var profile = host.ResolveProfile(false, Alice, Connect(vault.Stored.Id, null, null, pwd), out var usedPsk, out var usedPwd);
+
+        Assert.NotNull(profile);
+        Assert.Equal(new byte[] { 9 }, usedPsk);
+        Assert.Same(pwd, usedPwd);
+    }
+
+    [Fact]
     public void Connection_Of_Another_Account_Is_Still_Refused()
     {
         var vault = new FakeVault();

@@ -219,9 +219,10 @@ public static class FortiClientImport
                 : supported.Contains(DhGroup.Ecp384) ? DhGroup.Ecp384 : supported[0];
     }
 
+    // Nom repris du fichier : caractères de contrôle ou d'inversion d'écriture retirés (refusés par VpnProfile.Validate)
     private static string Trim(string name)
     {
-        name = name.Trim();
-        return name.Length > 64 ? name[..64] : name;
+        name = new string(name.Where(c => !VpnProfile.IsUnsafeNameChar(c)).ToArray()).Trim();
+        return name.Length > VpnProfile.MaxNameLength ? name[..VpnProfile.MaxNameLength] : name;
     }
 }

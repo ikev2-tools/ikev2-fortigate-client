@@ -46,6 +46,14 @@ public static class IpcProtocol
         }
     }
 
+    // Taille du message une fois sérialisé (à comparer à MaxMessageBytes avant l'envoi). Le tampon est effacé.
+    internal static int MeasureBytes<T>(T message)
+    {
+        byte[] body = JsonSerializer.SerializeToUtf8Bytes(message, Json);
+        try { return body.Length; }
+        finally { Array.Clear(body); }
+    }
+
     // Lit un message. null = l'autre côté a fermé proprement. Taille bornée : un client ne peut pas
     // faire allouer une mémoire arbitraire au service.
     public static async Task<T?> ReadAsync<T>(Stream stream, CancellationToken ct = default) where T : class

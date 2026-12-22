@@ -31,7 +31,7 @@ public interface IUpdateJournal
 //     dernière publication GitHub (jamais une version ni un lien venus de l'application) et ne continue que si elle
 //     est plus récente que la sienne ;
 //  2. le service télécharge le zip de la version installable et SHA256SUMS.txt dans un dossier temporaire réservé à
-//     Système et aux Administrateurs, vérifie l'empreinte, décompresse (noms sûrs, tailles plafonnées), vérifie la
+//     Système et aux Administrateurs, vérifie la signature de SHA256SUMS.txt (SHA256SUMS.txt.sig) puis l'empreinte, décompresse (noms sûrs, tailles plafonnées), vérifie la
 //     version des deux programmes et la signature de wintun.dll (UpdateInstaller, UpdatePackage.Installer) ;
 //  3. il coupe proprement toutes les connexions (routes et DNS rétablis), puis lance l'assistant : une COPIE de son
 //     propre programme (Program Files, modifiable par les administrateurs seulement) placée dans ce dossier protégé,
@@ -196,6 +196,12 @@ public static class InstalledUpdate
     // %ProgramData%\FortiVpnClient : créé et protégé par install.ps1 (Système et Administrateurs seulement)
     public static string DataDirectory =>
         Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData), "FortiVpnClient");
+
+    // Dossier où le service prépare une mise à jour : %ProgramData%\FortiVpnClient s'il est sûr (aucun utilisateur ne
+    // peut y créer de dossier ni de lien ; le nettoyage au démarrage y est sans risque). Sinon null : dossier
+    // temporaire du service (C:\Windows\Temp ou SystemTemp), où seuls les dossiers protégés sont nettoyés.
+    [SupportedOSPlatform("windows")]
+    public static string? ServiceStagingRoot() => IsTrustedDataDirectory(DataDirectory) ? DataDirectory : null;
 
     // Dossier utilisable seulement s'il est sûr : pas un lien, propriétaire et droits Système / Administrateurs,
     // droits non hérités. Sinon rien n'y est écrit ni lu (le journal est alors perdu, la mise à jour continue).

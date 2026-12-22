@@ -4,10 +4,12 @@ using System.Numerics;
 using System.Security.Cryptography;
 using System.Text;
 using Org.BouncyCastle.Crypto.Digests;
+using Org.BouncyCastle.Crypto.Engines;
+using Org.BouncyCastle.Crypto.Parameters;
 
 namespace FortiVpnClient.Core.Ike;
 
-// Calculs MS-CHAPv2 (RFC 2759) et MSK (RFC 3079). MD4 vient de BouncyCastle, le reste de .NET.
+// Calculs MS-CHAPv2 (RFC 2759) et MSK (RFC 3079). MD4 et DES viennent de BouncyCastle, le reste de .NET.
 public static class IkeMschapv2
 {
     private static readonly byte[] Magic1 = Encoding.ASCII.GetBytes("Magic server to client signing constant");
@@ -161,14 +163,16 @@ public static class IkeMschapv2
         return key;
     }
 
-    private static byte[] DesEncryptBlock(byte[] key8, byte[] block8)
+    // DES d'un bloc (ECB) par BouncyCastle : MS-CHAPv2 impose DES avec des clés tirées du hash NT, y compris les
+    // clés « faibles ». Le DES de .NET les refuse (CryptographicException) : le 3e morceau vaut hash[14..15] + 5
+    // zéros, donc clé nulle quand hash[14] = hash[15] = 0 (1 mot de passe sur 65 536 environ, connexion impossible).
+    internal static byte[] DesEncryptBlock(byte[] key8, byte[] block8)
     {
-        using var des = DES.Create();
-        des.Key = key8;
-        des.Mode = CipherMode.ECB;
-        des.Padding = PaddingMode.None;
-        using var enc = des.CreateEncryptor();
-        return enc.TransformFinalBlock(block8, 0, 8);
+        var engine = new DesEngine();
+        engine.Init(true, new KeyParameter(key8));
+        byte[] output = new byte[8];
+        engine.ProcessBlock(block8, 0, output, 0);
+        return output;
     }
 
     private static byte[] Md4(byte[] data)

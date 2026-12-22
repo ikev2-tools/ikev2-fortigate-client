@@ -26,7 +26,13 @@ public enum PinCheck
 // alors « fermée » (connexion bloquée) au lieu d'être sautée ; « Faire confiance » repart d'un fichier propre.
 public sealed class ServerPinStoreUnreadableException : IOException
 {
-    public ServerPinStoreUnreadableException(string message, Exception? inner = null) : base(message, inner) { }
+    public ServerPinStoreUnreadableException(string message, Exception? inner = null, bool corrupt = true) : base(message, inner) =>
+        Corrupt = corrupt;
+
+    // true : contenu qui ne peut pas être cru (JSON abîmé, lien, autre propriétaire) : « Faire confiance » peut repartir
+    // d'un fichier propre. false : fichier simplement impossible à lire maintenant (partage, accès) : on ne le
+    // réécrit jamais, pour ne pas perdre les empreintes des autres connexions.
+    public bool Corrupt { get; }
 }
 
 // Empreintes connues, une par connexion (« trust on first use »).
@@ -88,9 +94,10 @@ public sealed class ServerPinStore
         }
     }
 
-    // Oublie l'empreinte : la prochaine connexion réussie enregistrera le serveur joint.
-    // Fichier abîmé ou modifié par un autre compte : il est remplacé par un fichier vide et propre (toutes les
-    // empreintes sont oubliées, aucune ne peut plus être crue) ; renvoie true.
+    // Oublie l'empreinte de cette connexion seulement : la prochaine connexion réussie enregistrera le serveur joint.
+    // Fichier abîmé ou modifié par un autre compte (Corrupt) : aucune de ses empreintes ne peut plus être crue (toutes
+    // les connexions sont déjà bloquées) ; il est remplacé par un fichier vide et propre, l'ancien gardé en « .bak ».
+    // Fichier impossible à lire pour l'instant (après plusieurs essais) : exception, rien n'est réécrit.
     public bool Forget(Guid profileId)
     {
         lock (_lock)
@@ -100,7 +107,7 @@ public sealed class ServerPinStore
             {
                 all = Load();
             }
-            catch (ServerPinStoreUnreadableException)
+            catch (ServerPinStoreUnreadableException ex) when (ex.Corrupt)
             {
                 Write(new());
                 return true;
@@ -110,6 +117,10 @@ public sealed class ServerPinStore
             return true;
         }
     }
+
+    // Erreurs passagères (fichier ouvert par un autre processus, antivirus...) : quelques essais avant d'abandonner
+    private const int ReadAttempts = 5;
+    private static readonly TimeSpan RetryDelay = TimeSpan.FromMilliseconds(40);
 
     // Identité IDr lisible et stable : « IPv4 203.0.113.1 », « FQDN vpn.example.com », sinon hexadécimal
     public static string DescribeIdentity(byte[]? idBody)
@@ -138,47 +149,90 @@ public sealed class ServerPinStore
             SecureDirectory(dir);
         if (!File.Exists(_path)) return new();
 
-        try
+        for (int attempt = 1; ; attempt++)
         {
-            if (IsLink(new FileInfo(_path)))
-                throw new ServerPinStoreUnreadableException(Loc.T("le fichier d'empreintes est un lien", "the fingerprint file is a link"));
-            if (_secure)
-                CheckFileTrusted(_path);
-            var all = JsonSerializer.Deserialize<Dictionary<Guid, ServerPin>>(File.ReadAllText(_path)) ?? new();
-            if (all.Values.Any(p => p is null || p.Server is null || p.Address is null || p.Identity is null))
-                throw new JsonException("null");
-            return all;
-        }
-        catch (ServerPinStoreUnreadableException) { throw; }
-        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException or NotSupportedException)
-        {
-            throw new ServerPinStoreUnreadableException(
-                Loc.T($"empreintes illisibles ({ex.GetType().Name})", $"fingerprints unreadable ({ex.GetType().Name})"), ex);
+            try
+            {
+                if (IsLink(new FileInfo(_path)))
+                    throw new ServerPinStoreUnreadableException(Loc.T("le fichier d'empreintes est un lien", "the fingerprint file is a link"));
+                if (_secure)
+                    CheckFileTrusted(_path);
+                var all = JsonSerializer.Deserialize<Dictionary<Guid, ServerPin>>(ReadText(_path)) ?? new();
+                if (all.Values.Any(p => p is null || p.Server is null || p.Address is null || p.Identity is null))
+                    throw new JsonException("null");
+                return all;
+            }
+            catch (ServerPinStoreUnreadableException) { throw; }
+            catch (Exception ex) when (ex is JsonException or NotSupportedException)
+            {
+                throw new ServerPinStoreUnreadableException(
+                    Loc.T($"empreintes illisibles ({ex.GetType().Name})", $"fingerprints unreadable ({ex.GetType().Name})"), ex);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                if (ex is FileNotFoundException) return new();   // supprimé entre-temps
+                if (attempt < ReadAttempts && ex is IOException)
+                {
+                    Thread.Sleep(RetryDelay * attempt);
+                    continue;
+                }
+                throw new ServerPinStoreUnreadableException(
+                    Loc.T($"fichier d'empreintes impossible à lire pour l'instant ({ex.GetType().Name}) : réessaie",
+                          $"fingerprint file cannot be read right now ({ex.GetType().Name}): try again"), ex, corrupt: false);
+            }
         }
     }
 
+    // Lecture partagée en lecture seule : n'empêche pas un autre lecteur, et réussit pendant qu'un autre processus le lit
+    private static string ReadText(string path)
+    {
+        using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read | FileShare.Delete);
+        using var reader = new StreamReader(fs);
+        return reader.ReadToEnd();
+    }
+
+    // Remplace le fichier. Le contenu précédent (fichier ordinaire, pas un lien) est d'abord copié en « .bak ».
     private void Write(Dictionary<Guid, ServerPin> all)
     {
         string dir = DirectoryPath;
         EnsureDirectory(dir);
 
+        byte[]? previous = null;
+        try
+        {
+            var current = new FileInfo(_path);
+            if (current.Exists && !IsLink(current))
+                previous = File.ReadAllBytes(_path);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { /* copie de secours impossible : on continue */ }
+        if (previous is not null)
+        {
+            try { WriteAtomic(dir, _path + ".bak", previous); }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { }
+        }
+
+        byte[] json = JsonSerializer.SerializeToUtf8Bytes(all, new JsonSerializerOptions { WriteIndented = true });
+        WriteAtomic(dir, _path, json);
+    }
+
+    private void WriteAtomic(string dir, string path, byte[] content)
+    {
         // Nom temporaire imprévisible, créé neuf (CreateNew) : impossible de le préparer d'avance (lien, fichier piégé)
         string tmp = Path.Combine(dir,
             $"{Path.GetFileNameWithoutExtension(_path)}.{Convert.ToHexString(RandomNumberGenerator.GetBytes(16)).ToLowerInvariant()}.tmp");
         var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None };
         if (!OperatingSystem.IsWindows())
             options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;   // 600 dès la création
-        byte[] json = JsonSerializer.SerializeToUtf8Bytes(all, new JsonSerializerOptions { WriteIndented = true });
         try
         {
             using (var fs = new FileStream(tmp, options))
             {
-                fs.Write(json);
+                fs.Write(content);
                 fs.Flush(flushToDisk: true);
             }
             if (_secure && OperatingSystem.IsWindows())
                 SetAdministratorsOwner(new FileInfo(tmp));
-            File.Move(tmp, _path, overwrite: true);   // remplace l'entrée du dossier (jamais la cible d'un lien)
+            File.Move(tmp, path, overwrite: true);   // remplace l'entrée du dossier (jamais la cible d'un lien)
         }
         catch
         {
@@ -331,7 +385,7 @@ public sealed class ServerPinStore
     }
 
     // Propriétaire (uid) sans suivre les liens. null : statx indisponible (glibc < 2.28), vérification impossible
-    private static uint? UnixOwner(string path)
+    internal static uint? UnixOwner(string path)
     {
         if (OperatingSystem.IsWindows()) return null;
         const int AtFdCwd = -100, AtSymlinkNoFollow = 0x100;

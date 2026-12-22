@@ -1,0 +1,19 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Signature des publications (SHA256SUMS.txt.sig), voir Program.cs. Windows uniquement (clé protégée par DPAPI). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>FortiVpnClient.ReleaseSigner</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="System.Security.Cryptography.ProtectedData" Version="8.0.0" />
+  </ItemGroup>
+
+  <!-- Même code de vérification et mêmes clés de confiance que l'application -->
+  <ItemGroup>
+    <Compile Include="..\..\src\FortiVpnClient.Core\Updates\UpdateSignature.cs" Link="UpdateSignature.cs" />
+  </ItemGroup>
+</Project>

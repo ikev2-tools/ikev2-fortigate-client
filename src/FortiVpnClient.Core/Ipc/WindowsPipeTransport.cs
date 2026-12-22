@@ -29,6 +29,7 @@ public sealed class WindowsPipeListener : IIpcListener
     private NamedPipeServerStream? _pending;        // instance en attente du prochain client
     private int _alive;                             // instances vivantes (en attente + clients connectés)
     private bool _disposed;
+    private readonly RefusalLogLimiter _refusals = new();   // un programme refusé en boucle ne remplit pas le journal
 
     public WindowsPipeListener(string? trustedClientPath, int maxInstances)
     {
@@ -76,15 +77,17 @@ public sealed class WindowsPipeListener : IIpcListener
             try { _pending = CreatePipe(); }
             catch (Exception) { _pending = null; }   // recréée au prochain tour (avec FirstPipeInstance si plus rien n'est vivant)
 
-            if (!IsTrustedClient(pipe, out string who))
+            if (!IsTrustedClient(pipe, out string who, out string program))
             {
-                refused(Loc.T($"Connexion refusée d'un programme non autorisé : {who}", $"Connection refused from an unauthorized program: {who}"));
+                if (_refusals.Filter(program, Loc.T($"Connexion refusée d'un programme non autorisé : {who}", $"Connection refused from an unauthorized program: {who}")) is { } m)
+                    refused(m);
                 Release(pipe);
                 continue;
             }
             if (!TryGetClientAccount(pipe, out string callerId, out bool isAdmin))
             {
-                refused(Loc.T($"Connexion refusée : compte du programme illisible ({who})", $"Connection refused: cannot read the program's account ({who})"));
+                if (_refusals.Filter("account:" + program, Loc.T($"Connexion refusée : compte du programme illisible ({who})", $"Connection refused: cannot read the program's account ({who})")) is { } m)
+                    refused(m);
                 Release(pipe);
                 continue;
             }
@@ -125,15 +128,18 @@ public sealed class WindowsPipeListener : IIpcListener
     }
 
     // Seul l'exécutable attendu (FortiVpnClient.exe à côté du service, ou l'appli portable elle-même) est accepté
-    private bool IsTrustedClient(NamedPipeServerStream pipe, out string who)
+    // program : chemin de l'exécutable (clé de limitation du journal des refus ; le PID change à chaque essai)
+    private bool IsTrustedClient(NamedPipeServerStream pipe, out string who, out string program)
     {
         who = Loc.T("inconnu", "unknown");
+        program = "?";
         try
         {
             if (!GetNamedPipeClientProcessId(pipe.SafePipeHandle, out uint pid))
                 return false;
             using var process = Process.GetProcessById((int)pid);
             string path = process.MainModule?.FileName ?? "";
+            program = path.ToUpperInvariant();
             who = $"{Path.GetFileName(path)} (PID {pid})";
             if (_trustedClientPath is null)
                 return true;

@@ -50,10 +50,19 @@ Compress-Archive -Path (Join-Path $dist 'windows\installable\*') -DestinationPat
 $sums = Get-ChildItem $out -File | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
 }
-[IO.File]::WriteAllLines((Join-Path $out 'SHA256SUMS.txt'), $sums)
+$sumsPath = Join-Path $out 'SHA256SUMS.txt'
+[IO.File]::WriteAllLines($sumsPath, $sums)
+
+# --- signature de SHA256SUMS.txt (clé hors ligne de ce poste, voir tools\ReleaseSigner) : sans elle, l'application
+#     refuse la mise à jour. Puis contrôle avec les clés de confiance intégrées à l'application.
+$signer = Join-Path $root 'tools\ReleaseSigner\ReleaseSigner.csproj'
+& dotnet run --project $signer -c Release -- sign $sumsPath
+if ($LASTEXITCODE) { throw "Signature de SHA256SUMS.txt impossible (clé absente ? voir tools\ReleaseSigner)." }
+& dotnet run --project $signer -c Release --no-build -- verify $sumsPath "$sumsPath.sig"
+if ($LASTEXITCODE) { throw "La signature de SHA256SUMS.txt n'est pas acceptée par les clés intégrées à l'application." }
 
 $notes = Join-Path $out 'NOTES.md'
-$body = $m.Groups[1].Value.Trim() + "`n`n---`n**Vérifier un téléchargement** : comparer avec ``SHA256SUMS.txt`` (``Get-FileHash fichier`` sous Windows, ``sha256sum -c SHA256SUMS.txt`` sous Linux)."
+$body = $m.Groups[1].Value.Trim() + "`n`n---`n**Vérifier un téléchargement** : comparer avec ``SHA256SUMS.txt`` (``Get-FileHash fichier`` sous Windows, ``sha256sum -c SHA256SUMS.txt`` sous Linux). ``SHA256SUMS.txt`` est signé (``SHA256SUMS.txt.sig``, voir « Signed updates » dans le README)."
 [IO.File]::WriteAllText($notes, $body, (New-Object Text.UTF8Encoding $false))
 
 # --- tag + Release

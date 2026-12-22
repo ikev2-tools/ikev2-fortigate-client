@@ -9,6 +9,7 @@ namespace FortiVpnClient.Cli;
 //
 // Export and import of connections in the home-made « .fvpn » format (file encrypted with a password).
 // The file holds everything, including secrets: reusable on another machine (Windows or Linux).
+[System.Runtime.Versioning.SupportedOSPlatform("linux")]
 internal static class Transfer
 {
     // sudo fortivpn export <nom> <fichier.fvpn>
@@ -34,7 +35,7 @@ internal static class Transfer
             pwd = ProfileStore.LoadPassword(profile.Id);
             var item = new ExchangeItem { Profile = profile, Psk = psk, PasswordUtf16 = pwd };
             byte[] file = ProfileExchange.Export(new[] { item }, passphrase);
-            File.WriteAllBytes(path, file);
+            WriteNewPrivateFile(path, file);
         }
         finally
         {
@@ -81,6 +82,45 @@ internal static class Transfer
         Console.WriteLine(Loc.T($"{ok} connexion(s) importée(s) avec leurs secrets.", $"{ok} connection(s) imported with their secrets."));
         return errors.Count > 0 && ok == 0 ? 1 : 0;
     }
+
+    // Écrit le fichier exporté en root, sans jamais suivre un lien ni écraser un fichier existant :
+    // création exclusive (O_CREAT|O_EXCL : échoue si le nom existe, lien compris), droits 600 dès la création.
+    // Lancé avec sudo : le fichier est donné au compte qui a tapé la commande (SUDO_UID / SUDO_GID), sinon il ne
+    // pourrait pas le lire. fchown sur le fichier ouvert : jamais sur un chemin qui pourrait être remplacé entre-temps.
+    private static void WriteNewPrivateFile(string path, byte[] content)
+    {
+        var options = new FileStreamOptions
+        {
+            Mode = FileMode.CreateNew, Access = FileAccess.Write, Share = FileShare.None,
+            UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite
+        };
+        FileStream fs;
+        try { fs = new FileStream(path, options); }
+        catch (IOException) when (File.Exists(path) || Directory.Exists(path) || new FileInfo(path).LinkTarget is not null)
+        {
+            throw new CliException(Loc.T($"{path} existe déjà : choisis un autre nom (le fichier n'est jamais écrasé).",
+                                         $"{path} already exists: choose another name (the file is never overwritten)."));
+        }
+        using (fs)
+        {
+            if (SudoOwner() is { } owner && fchown(fs.SafeFileHandle.DangerousGetHandle().ToInt32(), owner.Uid, owner.Gid) != 0)
+                Console.Error.WriteLine(Loc.T($"Attention : {path} appartient à root (changement de propriétaire impossible).",
+                                              $"Warning: {path} belongs to root (cannot change its owner)."));
+            fs.Write(content);
+            fs.Flush(flushToDisk: true);
+        }
+    }
+
+    // Compte qui a lancé sudo (variables posées par sudo). null : pas lancé par sudo, ou valeurs invalides.
+    private static (uint Uid, uint Gid)? SudoOwner()
+    {
+        if (!uint.TryParse(Environment.GetEnvironmentVariable("SUDO_UID"), out uint uid) || uid == 0) return null;
+        if (!uint.TryParse(Environment.GetEnvironmentVariable("SUDO_GID"), out uint gid)) return null;
+        return (uid, gid);
+    }
+
+    [System.Runtime.InteropServices.DllImport("libc", SetLastError = true)]
+    private static extern int fchown(int fd, uint owner, uint group);
 
     private static string EnsureExtension(string path) =>
         path.EndsWith(ProfileExchange.FileExtension, StringComparison.OrdinalIgnoreCase) ? path : path + ProfileExchange.FileExtension;

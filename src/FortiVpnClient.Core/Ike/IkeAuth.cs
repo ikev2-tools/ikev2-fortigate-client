@@ -23,7 +23,6 @@ public sealed record IkeAuthResult(
 public static class IkeAuth
 {
     private const byte IdKeyId = 11;            // ID_KEY_ID
-    private const byte AuthSharedKeyMic = 2;    // méthode AUTH : clé partagée
     private const byte TsIpv4AddrRange = 7;     // TS_IPV4_ADDR_RANGE
 
     public static async Task<IkeAuthResult> RunPskAsync(
@@ -44,13 +43,9 @@ public static class IkeAuth
         idBody[0] = IdKeyId;
         Encoding.ASCII.GetBytes(identity, idBody.AsSpan(4));
 
-        // 2. AUTH = prf(prf(PSK, "Key Pad for IKEv2"), RealMessage1 | Nr | prf(SK_pi, IDi))
-        byte[] signedOctets = Concat(
-            saInit.RequestRaw,
-            parsed.ResponderNonce,
-            CryptoAlgorithms.Hmac(keys.Suite.Hash, keys.SkPi, idBody));
-        byte[] authData = IkeKeyDerivation.AuthMac(keys.Suite.Hash, psk, signedOctets);
-        byte[] authBody = Concat(new byte[] { AuthSharedKeyMic, 0, 0, 0 }, authData);
+        // 2. Pas de payload AUTH de notre part ici : en IKEv2 avec EAP (RFC 7296 §2.16), l'initiateur omet AUTH
+        //    dans ce premier IKE_AUTH ; le FortiGate prouve d'abord son identité (AUTH PSK vérifié ci-dessous),
+        //    et notre AUTH, calculé sur le MSK issu d'EAP-MSCHAPv2, part au IKE_AUTH final (IkeLogin).
 
         // 3. Payloads internes
         byte[] childSpi = RandomNumberGenerator.GetBytes(4);

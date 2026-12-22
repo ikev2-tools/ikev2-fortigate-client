@@ -70,16 +70,31 @@ public sealed class VpnProfile : IJsonOnDeserializing
         !string.Equals(before.Server.Trim(), after.Server.Trim(), StringComparison.OrdinalIgnoreCase)
         || !string.Equals(before.Identity.Trim(), after.Identity.Trim(), StringComparison.OrdinalIgnoreCase);
 
+    public const int MaxNameLength = 64;
+    public const int MaxIdentityLength = 128;   // même limite que l'identifiant saisi pour une seule connexion (VpnHost)
+    public const int MaxServerLength = 253;     // nom DNS complet
+    public const int MaxSubnets = 128;
+
+    // Caractère de contrôle (C0, DEL, C1 : ESC des séquences ANSI, retours à la ligne...) ou de mise en forme
+    // bidirectionnelle (U+200E/F, U+202A–U+202E, U+2066–U+2069)
+    public static bool IsUnsafeNameChar(char c) =>
+        char.IsControl(c) || c is '\u200E' or '\u200F' or (>= '\u202A' and <= '\u202E') or (>= '\u2066' and <= '\u2069');
+
     // Vérifie le profil avant enregistrement. Renvoie la liste des problèmes (vide si tout va bien).
     // requireIdentity = false : import d'une connexion à compléter (identifiant saisi plus tard).
     public List<string> Validate(bool requireIdentity = true)
     {
         var errors = new List<string>();
+        // Nom : affiché dans le journal, le terminal (fortivpn list) et les fenêtres. Pas de caractère de contrôle
+        // (séquences d'échappement ANSI, retours à la ligne qui imitent une autre ligne de journal) ni d'inversion
+        // du sens d'écriture (nom affiché différent du nom réel).
         if (string.IsNullOrWhiteSpace(Name)) errors.Add(Loc.T("Le nom est obligatoire.", "The name is required."));
-        else if (Name.Length > 64) errors.Add(Loc.T("Le nom ne doit pas dépasser 64 caractères.", "The name must not exceed 64 characters."));
+        else if (Name.Length > MaxNameLength) errors.Add(Loc.T($"Le nom ne doit pas dépasser {MaxNameLength} caractères.", $"The name must not exceed {MaxNameLength} characters."));
+        else if (Name.Any(IsUnsafeNameChar))
+            errors.Add(Loc.T("Le nom contient un caractère invisible ou de contrôle.", "The name contains an invisible or control character."));
 
         if (string.IsNullOrWhiteSpace(Server)) errors.Add(Loc.T("Le serveur est obligatoire.", "The server is required."));
-        else if (Uri.CheckHostName(Server.Trim()) is not (UriHostNameType.IPv4 or UriHostNameType.Dns))
+        else if (Server.Trim().Length > MaxServerLength || Uri.CheckHostName(Server.Trim()) is not (UriHostNameType.IPv4 or UriHostNameType.Dns))
             errors.Add(Loc.T("Serveur invalide : IP v4 ou nom DNS attendu.", "Invalid server: IPv4 address or DNS name expected."));
 
         if (string.IsNullOrWhiteSpace(Identity))
@@ -88,6 +103,11 @@ public sealed class VpnProfile : IJsonOnDeserializing
         }
         else if (Identity.Any(c => c > 127 || char.IsControl(c)))
             errors.Add(Loc.T("L'identifiant ne doit contenir que des caractères ASCII simples.", "The username must only contain plain ASCII characters."));
+        else if (Identity.Trim().Length > MaxIdentityLength)
+            errors.Add(Loc.T($"L'identifiant ne doit pas dépasser {MaxIdentityLength} caractères.", $"The username must not exceed {MaxIdentityLength} characters."));
+
+        if (Subnets.Count > MaxSubnets)
+            errors.Add(Loc.T($"{MaxSubnets} sous-réseaux au plus.", $"At most {MaxSubnets} networks."));
 
         if (!Enum.IsDefined(Transport))
             errors.Add(Loc.T("Encapsulation inconnue.", "Unknown encapsulation."));

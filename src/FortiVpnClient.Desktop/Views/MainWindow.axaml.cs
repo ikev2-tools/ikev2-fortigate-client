@@ -367,8 +367,21 @@ public partial class MainWindow : Window
         if (target is null) return;
         try
         {
-            await using var stream = await target.OpenWriteAsync();
-            await stream.WriteAsync(fileBytes);
+            // Fichier local (cas habituel) : droits 600 sous Linux (réservé à ce compte), dès la création, et resserrés
+            // si le fichier existait (écrasement confirmé dans la fenêtre). Sinon (portail) : flux fourni par Avalonia.
+            if (!OperatingSystem.IsWindows() && Avalonia.Platform.Storage.StorageProviderExtensions.TryGetLocalPath(target) is { } localPath)
+            {
+                const UnixFileMode ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None, UnixCreateMode = ownerOnly };
+                await using var file = new FileStream(localPath, options);
+                File.SetUnixFileMode(file.SafeFileHandle, ownerOnly);
+                await file.WriteAsync(fileBytes);
+            }
+            else
+            {
+                await using var stream = await target.OpenWriteAsync();
+                await stream.WriteAsync(fileBytes);
+            }
             _vm.AddLog(Tr.F("ExportDone", profile.Name));
         }
         catch (Exception ex)

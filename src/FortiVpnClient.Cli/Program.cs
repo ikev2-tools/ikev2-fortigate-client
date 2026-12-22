@@ -80,15 +80,64 @@ public static class Program
             ? throw new CliException(Loc.T("Indique le nom de la connexion (voir « fortivpn list »).", "Give the connection name (see \"fortivpn list\")."))
             : target;
 
-    // Recherche par nom (sans tenir compte des majuscules) ou par identifiant
-    internal static VpnProfile Find(string nameOrId)
+    // Recherche par identifiant exact ou par nom (voir ProfileLookup). La connexion d'un utilisateur (créée dans
+    // l'application) n'est prise par nom qu'après confirmation au terminal : jamais sans personne pour confirmer
+    // (service systemd fortivpn@<nom>, entrée redirigée), où il faut donner son identifiant.
+    // confirmOwned = false : action sans risque (déconnexion), pas de confirmation.
+    internal static VpnProfile Find(string nameOrId, bool confirmOwned = true)
     {
-        var all = ProfileStore.LoadAll();
-        var p = all.FirstOrDefault(x => string.Equals(x.Name, nameOrId, StringComparison.OrdinalIgnoreCase))
-             ?? all.FirstOrDefault(x => x.Id.ToString().Equals(nameOrId, StringComparison.OrdinalIgnoreCase));
-        return p ?? throw new CliException(Loc.T($"Connexion « {nameOrId} » introuvable (voir « fortivpn list »).",
-                                                 $"Connection \"{nameOrId}\" not found (see \"fortivpn list\")."));
+        var result = ProfileLookup.Find(ProfileStore.LoadAll(), nameOrId);
+        switch (result.Outcome)
+        {
+            case ProfileLookupOutcome.Found:
+                return result.Profile!;
+
+            case ProfileLookupOutcome.Ambiguous:
+                throw new CliException(Loc.T($"Plusieurs connexions s'appellent « {nameOrId} » : donne son identifiant.",
+                                             $"Several connections are named \"{nameOrId}\": give its identifier.")
+                    + Environment.NewLine + string.Join(Environment.NewLine, result.Matches.Select(p => $"  {p.Id}  {OwnerLabel(p.Owner)}")));
+
+            case ProfileLookupOutcome.OwnedByUser:
+            {
+                var p = result.Profile!;
+                if (!confirmOwned) return p;
+                string question = Loc.T(
+                    $"« {p.Name} » est une connexion de l'utilisateur {OwnerLabel(p.Owner)} (son serveur, ses réseaux). L'utiliser quand même ?",
+                    $"\"{p.Name}\" is a connection of user {OwnerLabel(p.Owner)} (their server, their networks). Use it anyway?");
+                bool interactive = !Console.IsInputRedirected && Environment.GetEnvironmentVariable("INVOCATION_ID") is null;   // INVOCATION_ID : lancé par systemd
+                if (interactive && Prompt.Confirm(question))
+                    return p;
+                throw new CliException(Loc.T(
+                    $"« {p.Name} » appartient à l'utilisateur {OwnerLabel(p.Owner)} : pour l'utiliser en root, donne son identifiant ({p.Id}).",
+                    $"\"{p.Name}\" belongs to user {OwnerLabel(p.Owner)}: to use it as root, give its identifier ({p.Id})."));
+            }
+
+            default:
+                throw new CliException(Loc.T($"Connexion « {nameOrId} » introuvable (voir « fortivpn list »).",
+                                             $"Connection \"{nameOrId}\" not found (see \"fortivpn list\")."));
+        }
     }
+
+    // Propriétaire lisible : « partagée » (root), nom du compte, sinon son uid
+    internal static string OwnerLabel(string? owner)
+    {
+        if (owner is null) return Loc.T("partagée (root)", "shared (root)");
+        if (owner.StartsWith("uid:", StringComparison.Ordinal) && uint.TryParse(owner.AsSpan(4), out uint uid))
+        {
+            try
+            {
+                IntPtr pw = getpwuid(uid);
+                if (pw != IntPtr.Zero && Marshal.PtrToStringUTF8(Marshal.ReadIntPtr(pw)) is { Length: > 0 } name)   // pw_name : premier champ
+                    return $"{name} (uid {uid})";
+            }
+            catch (Exception) { }
+            return $"uid {uid}";
+        }
+        return owner;
+    }
+
+    [DllImport("libc", SetLastError = true)]
+    private static extern IntPtr getpwuid(uint uid);
 
     private static int List()
     {
@@ -102,10 +151,15 @@ public static class Program
         {
             string transport = p.Transport == VpnTransport.Udp ? "UDP" : $"{p.Transport.ToString().ToUpperInvariant()} {p.TcpPort}";
             string nets = p.Subnets.Count == 0 ? Loc.T("réseaux automatiques", "automatic networks") : string.Join(", ", p.Subnets);
-            Console.WriteLine($"  {p.Name,-24} {p.Identity}@{p.Server}  [{transport}]  {nets}");
+            Console.WriteLine($"  {Printable(p.Name),-24} {Printable(p.Identity)}@{p.Server}  [{transport}]  {nets}");
+            Console.WriteLine($"      {p.Id}  {OwnerLabel(p.Owner)}");
         }
         return 0;
     }
+
+    // Anciens noms enregistrés avant le contrôle de VpnProfile.Validate : caractères de contrôle neutralisés au terminal
+    private static string Printable(string s) =>
+        s.Any(VpnProfile.IsUnsafeNameChar) ? new string(s.Select(c => VpnProfile.IsUnsafeNameChar(c) ? '?' : c).ToArray()) : s;
 
     private static int Remove(string nameOrId)
     {

@@ -47,6 +47,16 @@ public class FortiClientImportTests
     }
 
     [Fact]
+    public void Control_Characters_Are_Removed_From_The_Name()
+    {
+        // Caractère d'échappement (XML 1.0 : seulement sous forme de référence numérique) et inversion d'écriture
+        var r = FortiClientImport.Parse(Doc(Conn("Site&#x9;\u202EB", "2", "192.0.2.1")));
+        var c = Assert.Single(r.Connections);
+        Assert.Equal("SiteB", c.Profile.Name);
+        Assert.Empty(c.Profile.Validate(requireIdentity: false));
+    }
+
+    [Fact]
     public void Skips_IKEv1()
     {
         var r = FortiClientImport.Parse(Doc(Conn("Vieux", "1", "192.0.2.2"), Conn("Bon", "2", "192.0.2.3")));

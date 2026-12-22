@@ -84,6 +84,66 @@ public class ServerPinTests : IDisposable
     }
 
     [Fact]
+    public void Forget_On_A_Corrupted_File_Keeps_A_Backup()
+    {
+        Directory.CreateDirectory(_dir);
+        File.WriteAllText(Path.Combine(_dir, "pins.json"), "{not json");
+        Assert.True(Store().Forget(Guid.NewGuid()));
+        Assert.Equal("{not json", File.ReadAllText(Path.Combine(_dir, "pins.json.bak")));
+    }
+
+    [Fact]
+    public void Forget_Removes_Only_That_Pin_And_Keeps_A_Backup()
+    {
+        Guid mine = Guid.NewGuid(), other = Guid.NewGuid();
+        var store = Store();
+        store.Save(mine, Pin());
+        store.Save(other, Pin("198.51.100.1", "IPv4 198.51.100.1"));
+
+        Assert.True(store.Forget(mine));
+
+        Assert.Equal(PinCheck.NoPin, Store().Check(mine, Pin()).Result);
+        Assert.Equal(PinCheck.Match, Store().Check(other, Pin("198.51.100.1", "IPv4 198.51.100.1")).Result);
+        Assert.Contains(mine.ToString(), File.ReadAllText(Path.Combine(_dir, "pins.json.bak")));   // fichier précédent gardé
+    }
+
+    [Fact]
+    public void File_That_Cannot_Be_Read_Is_Never_Rewritten()
+    {
+        Guid mine = Guid.NewGuid(), other = Guid.NewGuid();
+        var store = Store();
+        store.Save(mine, Pin());
+        store.Save(other, Pin());
+        string path = Path.Combine(_dir, "pins.json");
+        string before = File.ReadAllText(path);
+
+        using (new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))   // autre processus : partage refusé
+        {
+            var check = Assert.Throws<ServerPinStoreUnreadableException>(() => Store().Check(mine, Pin()));   // toujours bloquant
+            Assert.False(check.Corrupt);
+            var forget = Assert.Throws<ServerPinStoreUnreadableException>(() => Store().Forget(mine));      // rien de réécrit
+            Assert.False(forget.Corrupt);
+        }
+
+        Assert.Equal(before, File.ReadAllText(path));
+        Assert.Equal(PinCheck.Match, Store().Check(other, Pin()).Result);   // empreintes des autres connexions intactes
+    }
+
+    [Fact]
+    public async Task Short_Sharing_Violation_Is_Retried()
+    {
+        var id = Guid.NewGuid();
+        Store().Save(id, Pin());
+        string path = Path.Combine(_dir, "pins.json");
+
+        var held = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+        var release = Task.Delay(60).ContinueWith(_ => held.Dispose());
+        var result = await Task.Run(() => Store().Check(id, Pin()).Result);   // essais répétés pendant ~400 ms
+        await release;
+        Assert.Equal(PinCheck.Match, result);
+    }
+
+    [Fact]
     public void Missing_Directory_Has_No_Pin()
     {
         var store = new ServerPinStore(Path.Combine(_dir, "absent", "pins.json"));
@@ -96,7 +156,7 @@ public class ServerPinTests : IDisposable
         var store = Store();
         store.Save(Guid.NewGuid(), Pin());
         store.Save(Guid.NewGuid(), Pin());
-        Assert.Equal(new[] { "pins.json" }, Directory.GetFiles(_dir).Select(Path.GetFileName).ToArray());
+        Assert.Equal(new[] { "pins.json", "pins.json.bak" }, Directory.GetFiles(_dir).Select(Path.GetFileName).Order().ToArray());   // copie de secours, aucun .tmp
     }
 
     [Fact]

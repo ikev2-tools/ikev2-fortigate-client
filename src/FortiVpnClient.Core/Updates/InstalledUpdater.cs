@@ -66,7 +66,8 @@ public sealed class InstalledUpdater : IInstalledUpdater
         PreparedUpdate prepared;
         try
         {
-            prepared = await UpdateInstaller.PrepareAsync(info, progress, ct, UpdatePackage.Installer).ConfigureAwait(false);
+            prepared = await UpdateInstaller.PrepareAsync(info, progress, ct, UpdatePackage.Installer,
+                stagingRoot: InstalledUpdate.ServiceStagingRoot()).ConfigureAwait(false);
         }
         catch (UpdateInstallException ex)
         {

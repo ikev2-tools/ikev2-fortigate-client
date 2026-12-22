@@ -2,6 +2,7 @@ using System;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
+using FortiVpnClient.Core.Localization;
 
 namespace FortiVpnClient.Core.Ipc;
 
@@ -48,6 +49,47 @@ public interface IIpcListener : IDisposable
 
     // Prochaine application autorisée. refused : appelé pour chaque connexion refusée
     Task<IpcConnection> AcceptAsync(Action<string> refused, CancellationToken ct);
+}
+
+// Refus de connexion : une ligne de journal par programme (ou compte) et par minute au plus, avec le nombre de
+// refus tus depuis. Un programme qui se reconnecte en boucle ne remplit donc pas le journal récent du moteur.
+internal sealed class RefusalLogLimiter
+{
+    private const int MaxKeys = 64;   // au-delà, tous les autres programmes partagent la même limite
+    private readonly TimeSpan _interval;
+    private readonly Func<DateTime> _now;
+    private readonly Dictionary<string, (DateTime Last, int Suppressed)> _byKey = new();
+    private readonly object _lock = new();
+
+    public RefusalLogLimiter(TimeSpan? interval = null, Func<DateTime>? now = null)
+    {
+        _interval = interval ?? TimeSpan.FromMinutes(1);
+        _now = now ?? (() => DateTime.UtcNow);
+    }
+
+    // Message à journaliser (avec le nombre de refus tus), ou null s'il faut se taire
+    public string? Filter(string key, string message)
+    {
+        var now = _now();
+        lock (_lock)
+        {
+            if (!_byKey.ContainsKey(key) && _byKey.Count >= MaxKeys)
+            {
+                foreach (var old in _byKey.Where(kv => now - kv.Value.Last >= _interval).Select(kv => kv.Key).ToList())
+                    _byKey.Remove(old);
+                if (_byKey.Count >= MaxKeys) key = "*";
+            }
+            if (_byKey.TryGetValue(key, out var entry) && now >= entry.Last && now - entry.Last < _interval)
+            {
+                _byKey[key] = (entry.Last, entry.Suppressed + 1);
+                return null;
+            }
+            _byKey[key] = (now, 0);
+            return entry.Suppressed > 0
+                ? message + Loc.T($" ({entry.Suppressed} refus semblable(s) non affiché(s))", $" ({entry.Suppressed} similar refusal(s) not shown)")
+                : message;
+        }
+    }
 }
 
 // Côté application : se connecte au service et vérifie que c'est bien lui (compte Système / root)

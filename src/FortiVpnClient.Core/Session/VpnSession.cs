@@ -63,7 +63,7 @@ public sealed class VpnSession
     private int _dpdAnsweredByPeer;       // vérifications auxquelles le FortiGate a répondu
     private long _lastEspRxTick;   // dernier paquet ESP valide reçu (vrai trafic)
     private IReadOnlyList<Ipv4Subnet> _routes = Array.Empty<Ipv4Subnet>();   // réseaux autorisés dans le tunnel
-    private uint _assignedIp;      // notre IP interne (destination attendue des paquets entrants)
+    private InboundFilter? _inbound;   // paquets entrants autorisés (IP interne, routes, sources interdites)
     private long _filteredIn;      // paquets déchiffrés mais rejetés par le filtre d'adresses
     private int _badIkeMessages;   // messages IKE reçus pendant la session et rejetés (ICV, format)
     private bool _dnsApplied;      // DNS du FortiGate posé sur l'interface : à retirer à la déconnexion
@@ -71,23 +71,28 @@ public sealed class VpnSession
 
     // DNS du FortiGate : seulement les serveurs joignables par le tunnel. Un échec n'empêche pas la connexion
     // (les adresses IP restent utilisables), il est signalé comme alerte.
-    private async Task ApplyDnsAsync(IReadOnlyList<Ipv4Subnet> routes)
+    // Tunnel complet : sans DNS utilisable du FortiGate, les requêtes DNS partent vers le DNS habituel (souvent la
+    // box, sur le réseau local donc HORS du tunnel) : c'est signalé comme alerte, pas comme simple information.
+    private async Task ApplyDnsAsync(IReadOnlyList<Ipv4Subnet> routes, bool fullTunnel)
     {
         var offered = _login?.DnsServers ?? Array.Empty<IPAddress>();
         if (offered.Count == 0)
         {
-            _log(Loc.T("DNS : le FortiGate n'en fournit pas, DNS habituel conservé", "DNS: none provided by the FortiGate, usual DNS kept"));
+            if (fullTunnel) WarnFullTunnelDns(Loc.T("le FortiGate ne fournit pas de serveur DNS", "the FortiGate provides no DNS server"));
+            else _log(Loc.T("DNS : le FortiGate n'en fournit pas, DNS habituel conservé", "DNS: none provided by the FortiGate, usual DNS kept"));
             return;
         }
         var usable = DnsConfigurator.Reachable(offered, routes);
         if (usable.Count == 0)
         {
-            _log(Loc.T($"DNS : serveur(s) du FortiGate ({string.Join(", ", offered)}) hors du tunnel, DNS habituel conservé",
-                       $"DNS: FortiGate server(s) ({string.Join(", ", offered)}) outside the tunnel, usual DNS kept"));
+            if (fullTunnel) WarnFullTunnelDns(Loc.T($"les serveurs DNS du FortiGate ({string.Join(", ", offered)}) ne sont pas utilisables",
+                                                    $"the FortiGate's DNS servers ({string.Join(", ", offered)}) are not usable"));
+            else _log(Loc.T($"DNS : serveur(s) du FortiGate ({string.Join(", ", offered)}) hors du tunnel, DNS habituel conservé",
+                            $"DNS: FortiGate server(s) ({string.Join(", ", offered)}) outside the tunnel, usual DNS kept"));
             return;
         }
 
-        string? error = await DnsConfigurator.ApplyAsync(_deviceName!, usable, _login?.DnsDomain);
+        string? error = await DnsConfigurator.ApplyAsync(_deviceName!, usable, _login?.DnsDomain, fullTunnel);
         if (error is null)
         {
             _dnsApplied = true;
@@ -101,6 +106,12 @@ public sealed class VpnSession
                  Loc.T($"Utilise les adresses IP en attendant. Détail : {error}", $"Use IP addresses meanwhile. Detail: {error}"));
         }
     }
+
+    private void WarnFullTunnelDns(string cause) =>
+        Warn(Loc.T($"tunnel complet mais {cause} : le DNS habituel est conservé, tes requêtes DNS peuvent sortir hors du tunnel (box, réseau local)",
+                   $"full tunnel but {cause}: the usual DNS is kept, your DNS queries may leave outside the tunnel (router, local network)"),
+             Loc.T("Préviens l'administrateur du FortiGate (DNS du Config Mode). En attendant, les noms internes du site ne seront peut-être pas trouvés.",
+                   "Tell the FortiGate administrator (Config Mode DNS). Meanwhile, the site's internal names may not resolve."));
 
     // Compteurs (lus par le statut)
     private long _packetsOut, _packetsIn, _bytesOut, _bytesIn, _tunDrops;
@@ -266,14 +277,18 @@ public sealed class VpnSession
                 throw new DiagnosisException(stage, Loc.T("le FortiGate ne demande pas d'identifiant ni de mot de passe (EAP)", "the FortiGate does not ask for a username and password (EAP)"),
                     Loc.T("Ce client attend une Phase 1 « PSK + EAP » (XAuth / EAP activé) : configuration du FortiGate inattendue.", "This client expects a \"PSK + EAP\" Phase 1 (EAP enabled): unexpected FortiGate configuration."));
 
-            // Empreinte du FortiGate, vérifiée AVANT l'échange MSCHAPv2 (dérivé du mot de passe)
-            var observedPin = new ServerPin(profile.Server, channel.Peer.ToString(),
-                ServerPinStore.DescribeIdentity(auth.ResponderId), DateTime.UtcNow);
-            var pinCheck = CheckServerPin(profile.Id, observedPin, stage);
-
-            Step(ConnectStage.UserAuth);
-            _login = await IkeLogin.RunAsync(channel, _saInit, _keys, auth.RawResponse,
-                nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite);
+            // Empreinte du FortiGate, vérifiée AVANT l'échange MSCHAPv2 (dérivé du mot de passe) : ServerPinGuard
+            var observedPin = ServerPinGuard.Observe(profile.Server, channel.Peer, auth.ResponderId);
+            var saInitNow = start.SaInit;
+            IkeKeyMaterial keysNow = _keys;
+            (_login, var pinCheck) = await ServerPinGuard.SendPasswordAsync(Pins, profile.Id, observedPin, stage, _log,
+                () =>
+                {
+                    Step(ConnectStage.UserAuth);
+                    return IkeLogin.RunAsync(channel, saInitNow, keysNow, auth.RawResponse,
+                        nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite);
+                },
+                onBlocked: () => ServerIdentityChanged = true);
 
             Step(ConnectStage.Tunnel);
             if (_login.AssignedIp is null && _login.ChildSaAccepted)
@@ -302,19 +317,20 @@ public sealed class VpnSession
             string? routeError;
             var localNetworks = RoutePlanner.LocalNetworks();
             var activeAddresses = RoutePlanner.ActiveAddresses();
+            var localServices = RoutePlanner.LocalServicesNow();
             IPAddress.TryParse(AssignedIp, out var assignedIp);
             IReadOnlyList<TunnelClaim> others;
             lock (TunnelRegistry.SyncRoot)
             {
                 others = TunnelRegistry.Others(profile.Id);
                 // IP interne choisie par le FortiGate : jamais une adresse spéciale ni une adresse déjà prise sur ce PC
-                string? ipError = RoutePlanner.CheckAssignedIp(assignedIp, _saInit.Address, activeAddresses, others);
+                string? ipError = RoutePlanner.CheckAssignedIp(assignedIp, _saInit.Address, activeAddresses, others, localNetworks);
                 if (ipError is not null)
                     throw new DiagnosisException(stage, ipError,
                         Loc.T("Si un autre VPN est connecté, déconnecte-le puis réessaie. Sinon, préviens l'administrateur du FortiGate (plage d'adresses du Config Mode).",
                               "If another VPN is connected, disconnect it and try again. Otherwise, tell the FortiGate administrator (Config Mode address pool)."));
                 plan = RoutePlanner.Plan(_login.AcceptedSubnets, _login.SplitSubnets, _saInit.Address, out routeError,
-                    requested: subnets, localNetworks: localNetworks, otherTunnels: others);
+                    requested: subnets, localNetworks: localNetworks, otherTunnels: others, localServices: localServices);
                 if (plan is not null)
                 {
                     TunnelRegistry.Register(new TunnelClaim(profile.Id, profile.Name, _saInit.Address, plan.Routes, assignedIp));
@@ -333,11 +349,15 @@ public sealed class VpnSession
             if (plan.FullTunnel)
                 Warn(RoutePlanner.FullTunnelWarning, RoutePlanner.FullTunnelAdvice);
             Server = _saInit.Address;
-            _assignedIp = BinaryPrimitives.ReadUInt32BigEndian(assignedIp!.GetAddressBytes());
+            // Filtre entrant : réseaux locaux relevés maintenant (rejetés comme sources en tunnel complet)
+            _inbound = new InboundFilter(assignedIp!, routes, localNetworks);
             foreach (var w in plan.Warnings)
                 Warn(w, Loc.T("Si tu as besoin de tes appareils locaux pendant la connexion, utilise un autre réseau (partage de connexion) ou change la plage de ta box.", "If you need your local devices while connected, use another network (hotspot) or change your router's address range."));
             foreach (var w in plan.VpnConflicts)
                 Warn(w, Loc.T("Pour joindre ce réseau par cette connexion, déconnecte d'abord l'autre.", "To reach this network through this connection, disconnect the other one first."));
+            foreach (var w in plan.InfrastructureWarnings ?? [])
+                Warn(w, Loc.T("Si Internet ou la résolution des noms ne marchent plus pendant la connexion, déconnecte-toi et préviens l'administrateur du FortiGate (réseaux accordés), ou utilise un autre réseau.",
+                              "If the Internet or name resolution stops working while connected, disconnect and tell the FortiGate administrator (granted networks), or use another network."));
 
             Step(ConnectStage.Adapter);
             _tun = TunDevice.Open();
@@ -367,7 +387,7 @@ public sealed class VpnSession
                         ? Loc.T("Lance l'application en administrateur. Détail Windows : ", "Run the application as administrator. Windows detail: ")
                         : Loc.T("Lance la commande avec sudo. Détail : ", "Run the command with sudo. Detail: ")) + netError);
 
-            await ApplyDnsAsync(routes);
+            await ApplyDnsAsync(routes, plan.FullTunnel);
 
             _cts = new CancellationTokenSource();
             var ct = _cts.Token;
@@ -502,7 +522,7 @@ public sealed class VpnSession
         if (_child is not null) IkeChildSa.Wipe(_child);
         if (_keys is not null) IkeKeyDerivation.Wipe(_keys);
 
-        _tun = null; _channel = null; _cts = null; _child = null; _keys = null; _esp = null;
+        _tun = null; _channel = null; _cts = null; _child = null; _keys = null; _esp = null; _inbound = null;
         _login = null; _saInit = null; _receiveTask = null; _maintenanceTask = null; _outboundThread = null;
         ConnectedSince = null;
         if (LastProblem is not null && !LastProblemIsError) LastProblem = null;
@@ -532,6 +552,19 @@ public sealed class VpnSession
         _ = Task.Run(() => DisconnectAsync(problem.Cause, sendDelete));
     }
 
+    // Interface du tunnel perdue pendant la session : le trafic ne passerait plus (ou plus par le tunnel)
+    private void TunnelInterfaceLost(Exception ex)
+    {
+        _log(Loc.T($"Interface du tunnel en erreur : {ex.GetType().Name} : {ex.Message}",
+                   $"Tunnel interface error: {ex.GetType().Name}: {ex.Message}"));
+        DisconnectInBackground(new Diagnosis(ConnectStage.Session,
+            Loc.T($"l'interface réseau du tunnel ({_deviceName}) a disparu ou ne répond plus : le trafic ne passe plus par le VPN",
+                  $"the tunnel network interface ({_deviceName}) disappeared or stopped responding: traffic no longer goes through the VPN"),
+            Loc.T("Reconnecte-toi. Si ça se répète, un autre logiciel (gestionnaire réseau, autre VPN, pare-feu) supprime peut-être l'interface du VPN.",
+                  "Reconnect. If it happens again, another program (network manager, other VPN, firewall) may be removing the VPN interface.")),
+            sendDelete: true);
+    }
+
     private static string ReconnectAdvice =>
         Loc.T("Reconnecte-toi. Si ça se répète : session coupée par l'administrateur, ou clés expirées (au bout de 12 h environ par défaut).", "Reconnect. If it happens again: session closed by the administrator, or keys expired (after about 12 h by default).");
 
@@ -548,7 +581,15 @@ public sealed class VpnSession
         {
             byte[]? ip;
             try { ip = tun.Receive(200); }
-            catch (Exception) { break; }
+            catch (Exception ex)
+            {
+                // Interface du tunnel disparue ou en erreur (Linux : interface supprimée ; WinTun : session terminée).
+                // Sans ce thread, plus rien ne part dans le tunnel alors que l'état resterait « Connecté » :
+                // on coupe franchement, avec un diagnostic.
+                if (!ct.IsCancellationRequested)
+                    TunnelInterfaceLost(ex);
+                break;
+            }
 
             if (ip is null)
                 continue;
@@ -583,6 +624,7 @@ public sealed class VpnSession
         var channel = _channel!;
         var esp = _esp!;
         var tun = _tun!;
+        var inbound = _inbound!;
 
         while (!ct.IsCancellationRequested)
         {
@@ -615,7 +657,7 @@ public sealed class VpnSession
             if (ip is null)
                 continue;
             Volatile.Write(ref _lastRxTick, Environment.TickCount64);
-            if (!IsAllowedInbound(ip))
+            if (!inbound.Allows(ip))
             {
                 Interlocked.Increment(ref _filteredIn);
                 continue;
@@ -630,7 +672,13 @@ public sealed class VpnSession
             }
             catch (InvalidOperationException)
             {
-                Interlocked.Increment(ref _tunDrops);
+                Interlocked.Increment(ref _tunDrops);   // anneau plein, paquet refusé : ce paquet seulement
+            }
+            catch (TunDeviceLostException ex)
+            {
+                if (!ct.IsCancellationRequested)
+                    TunnelInterfaceLost(ex);
+                break;
             }
         }
     }
@@ -738,22 +786,6 @@ public sealed class VpnSession
         }
     }
 
-    // Paquet entrant accepté seulement s'il est IPv4, destiné à notre IP interne, et vient d'un réseau
-    // autorisé dans le tunnel (RFC 4301 §5.2) : le FortiGate ne peut pas injecter n'importe quelle source
-    private bool IsAllowedInbound(byte[] ip)
-    {
-        if (ip.Length < 20 || (ip[0] >> 4) != 4)
-            return false;
-        uint src = BinaryPrimitives.ReadUInt32BigEndian(ip.AsSpan(12));
-        uint dst = BinaryPrimitives.ReadUInt32BigEndian(ip.AsSpan(16));
-        if (dst != _assignedIp)
-            return false;
-        foreach (var r in _routes)
-            if ((src & r.Mask) == r.Network)
-                return true;
-        return false;
-    }
-
     // Destination IPv4 ni broadcast (x.x.x.255) ni multicast (224-239) : un paquet qui attend une réponse
     private static bool IsUnicast(byte[] ip) => ip[19] != 255 && (ip[16] < 224 || ip[16] > 239);
 
@@ -802,50 +834,6 @@ public sealed class VpnSession
 
     private AttackDetector _attacks = new();
 
-    private PinCheck CheckServerPin(Guid profileId, ServerPin observed, ConnectStage stage)
-    {
-        PinCheck result;
-        ServerPin? known;
-        try
-        {
-            (result, known) = Pins.Check(profileId, observed);
-        }
-        catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
-        {
-            // Empreintes présentes mais illisibles, abîmées ou modifiables par un autre compte : on ne peut plus
-            // savoir si c'est le FortiGate habituel. Échec « fermé » : on bloque avant l'envoi du mot de passe.
-            ServerIdentityChanged = true;   // fait apparaître « Faire confiance au nouveau serveur »
-            _log(Loc.T($"🛡 Empreintes des FortiGate connus non vérifiables : {ex.Message}. Connexion bloquée avant l'envoi du mot de passe",
-                       $"🛡 Known FortiGate fingerprints cannot be checked: {ex.Message}. Connection blocked before sending the password"));
-            throw new DiagnosisException(stage,
-                Loc.T("les empreintes des FortiGate connus sont illisibles ou ont été modifiées",
-                      "the known FortiGate fingerprints are unreadable or were tampered with"),
-                Loc.T("Ton mot de passe n'a pas été envoyé. Si tu n'as rien modifié toi-même, préviens l'administrateur. " +
-                      "« Faire confiance au nouveau serveur » remet les empreintes à zéro : la prochaine connexion réussie enregistrera le serveur joint.",
-                      "Your password was not sent. If you did not change anything yourself, tell the administrator. " +
-                      "\"Trust the new server\" resets the fingerprints: the next successful connection will save the server reached."));
-        }
-        if (result != PinCheck.Changed) return result;
-
-        ServerIdentityChanged = true;
-        bool addressChanged = known!.Address != observed.Address, identityChanged = known.Identity != observed.Identity;
-        string what = (addressChanged, identityChanged) switch
-        {
-            (true, true) => Loc.T("son adresse et son identité ont changé", "its address and identity changed"),
-            (true, false) => Loc.T("son adresse a changé", "its address changed"),
-            _ => Loc.T("l'identité qu'il annonce a changé", "the identity it announces changed")
-        };
-        _log(Loc.T($"🛡 Ce n'est pas le FortiGate habituel ({what}) : connexion bloquée avant l'envoi du mot de passe",
-                   $"🛡 This is not the usual FortiGate ({what}): connection blocked before sending the password"));
-        throw new DiagnosisException(stage,
-            Loc.T($"ce n'est peut-être pas ton FortiGate : {what} depuis la première connexion du {known.FirstSeenUtc.ToLocalTime():dd/MM/yyyy}",
-                  $"this may not be your FortiGate: {what} since the first connection on {known.FirstSeenUtc.ToLocalTime():yyyy-MM-dd}"),
-            Loc.T("Ton mot de passe n'a pas été envoyé. Sur un Wi-Fi public, d'hôtel ou inconnu, c'est peut-être une interception : ne continue pas. " +
-                  "Si l'administrateur a changé le FortiGate ou son adresse, clique sur « Faire confiance au nouveau serveur ».",
-                  "Your password was not sent. On a public, hotel or unknown Wi-Fi this may be an interception: do not continue. " +
-                  "If the administrator changed the FortiGate or its address, click \"Trust the new server\"."));
-    }
-
     private void SaveServerPin(Guid profileId, ServerPin observed)
     {
         try
@@ -856,7 +844,11 @@ public sealed class VpnSession
         }
         catch (Exception ex) when (ex is System.IO.IOException or UnauthorizedAccessException)
         {
-            _log(Loc.T($"⚠ Empreinte du FortiGate non enregistrée : {ex.Message}", $"⚠ FortiGate fingerprint not saved: {ex.Message}"));
+            // Problème visible (pas seulement journalisé) : sans empreinte, un faux FortiGate ne sera pas repéré
+            Warn(Loc.T("l'empreinte du FortiGate n'a pas pu être enregistrée : un changement de serveur ne sera pas détecté aux prochaines connexions",
+                       "the FortiGate fingerprint could not be saved: a server change will not be detected on the next connections"),
+                 Loc.T($"La connexion fonctionne. Si ça se répète, préviens l'administrateur de ce PC (droits sur le dossier des empreintes). Détail : {ex.Message}",
+                       $"The connection works. If it happens again, tell this PC's administrator (permissions on the fingerprint folder). Detail: {ex.Message}"));
         }
     }
 
@@ -923,11 +915,15 @@ public sealed class VpnSession
             CountBadIke(ex.Message);
             return;
         }
-        Volatile.Write(ref _lastRxTick, Environment.TickCount64);   // message authentique : le FortiGate est là
-
         // Message ID (RFC 7296 §2.3) : requête attendue -> traitée ; requête précédente -> même réponse renvoyée
         // sans la retraiter ; autre numéro (rejeu d'un ancien message) -> ignorée et comptée
-        switch (_peerRequests.Classify(msgId))
+        var verdict = _peerRequests.Classify(msgId);
+        // Signe de vie seulement pour une requête NOUVELLE (ICV valide et numéro attendu) : un ancien message
+        // authentique rejoué (Retransmit / Drop) ne doit pas faire croire que le FortiGate est toujours là.
+        // Les réponses à nos propres vérifications de présence (DPD) sont comptées plus haut.
+        if (PeerMessageWindow.ProvesLiveness(verdict))
+            Volatile.Write(ref _lastRxTick, Environment.TickCount64);
+        switch (verdict)
         {
             case PeerMessageWindow.Verdict.Retransmit:
                 if (_peerRequests.LastReply is { } cached)

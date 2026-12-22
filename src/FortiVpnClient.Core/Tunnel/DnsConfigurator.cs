@@ -25,8 +25,23 @@ public static class DnsConfigurator
     public static List<IPAddress> Reachable(IReadOnlyList<IPAddress> servers, IReadOnlyList<Ipv4Subnet> routes) =>
         servers.Where(ip => routes.Any(r => r.Contains(ip))).ToList();
 
-    // Renvoie null si tout va bien, sinon le message d'erreur (non bloquant : le tunnel fonctionne sans)
-    public static async Task<string?> ApplyAsync(string device, IReadOnlyList<IPAddress> servers, string? domain)
+    // Domaine de routage « tout » (systemd-resolved) : en tunnel complet, toutes les requêtes DNS vont au DNS du VPN
+    public const string RouteAllDomain = "~.";
+
+    // Arguments de « resolvectl domain » : domaine de recherche du FortiGate, plus « ~. » en tunnel complet
+    // (sinon systemd-resolved continuerait d'envoyer les noms hors du domaine du site au DNS de la box).
+    // Une seule commande : chaque appel remplace la liste de l'interface. null = rien à poser.
+    public static string[]? LinuxDomainArgs(string device, string? domain, bool fullTunnel)
+    {
+        var args = new List<string> { "domain", device };
+        if (domain is not null) args.Add(domain);
+        if (fullTunnel) args.Add(RouteAllDomain);
+        return args.Count > 2 ? args.ToArray() : null;
+    }
+
+    // Renvoie null si tout va bien, sinon le message d'erreur (non bloquant : le tunnel fonctionne sans).
+    // fullTunnel : tout l'IPv4 passe par le site ; le DNS du VPN doit alors être celui utilisé pour TOUS les noms.
+    public static async Task<string?> ApplyAsync(string device, IReadOnlyList<IPAddress> servers, string? domain, bool fullTunnel = false)
     {
         if (servers.Count == 0) return null;
         if (!NetworkConfigurator.IsSafeName(device)) return Loc.T($"Nom d'interface inattendu : {device}", $"Unexpected interface name: {device}");
@@ -37,10 +52,16 @@ public static class DnsConfigurator
             string list = string.Join(",", servers.Select(s => $"'{s}'"));
             string suffix = domain is null ? "" :
                 $"Set-DnsClient -InterfaceAlias '{device}' -ConnectionSpecificSuffix '{domain}' -RegisterThisConnectionsAddress $false\n";
+            // Tunnel complet : métrique d'interface la plus basse (adaptateur du VPN seulement, ActiveStore : rien de
+            // conservé au redémarrage) pour que Windows interroge d'abord le DNS du VPN. Les routes du tunnel (/1)
+            // sont déjà plus précises que la route par défaut : la métrique ne change que l'ordre des DNS.
+            string metric = fullTunnel
+                ? $"Set-NetIPInterface -InterfaceAlias '{device}' -AddressFamily IPv4 -InterfaceMetric 1 -PolicyStore ActiveStore -ErrorAction SilentlyContinue\n"
+                : "";
             var (code, output) = await PowerShellRunner.RunAsync($@"
 $ErrorActionPreference = 'Stop'
 Set-DnsClientServerAddress -InterfaceAlias '{device}' -ServerAddresses @({list})
-{suffix}Clear-DnsClientCache");
+{suffix}{metric}Clear-DnsClientCache");
             return code == 0 ? null : output.Trim();
         }
 
@@ -55,8 +76,8 @@ Set-DnsClientServerAddress -InterfaceAlias '{device}' -ServerAddresses @({list})
             {
                 new[] { "dns", device }.Concat(servers.Select(s => s.ToString())).ToArray()
             };
-            if (domain is not null)
-                commands.Add(new[] { "domain", device, domain });
+            if (LinuxDomainArgs(device, domain, fullTunnel) is { } domainArgs)
+                commands.Add(domainArgs);
             commands.Add(new[] { "flush-caches" });
 
             foreach (var args in commands)

@@ -9,6 +9,8 @@ using FortiVpnClient.Core.Ike;
 using FortiVpnClient.Core.Profiles;
 using FortiVpnClient.Core.Tunnel;
 using FortiVpnClient.Core.Localization;
+using FortiVpnClient.Core.Security;
+using FortiVpnClient.Core.Session;
 
 namespace FortiVpnClient.Core.Diagnostics;
 
@@ -18,8 +20,9 @@ public static class IkeTunnelTest
 {
     private const int TunnelSeconds = 60;
 
+    // pins : empreintes des FortiGate connus (défaut : celles de la machine, comme VpnSession)
     public static async Task RunAsync(VpnProfile profile, Action<string> log,
-        byte[]? suppliedPsk = null, byte[]? suppliedPassword = null)
+        byte[]? suppliedPsk = null, byte[]? suppliedPassword = null, ServerPinStore? pins = null)
     {
         log(Loc.T($"Test IKE complet sur « {profile.Name} » (SA_INIT + PSK + EAP-MSCHAPv2 + Child SA)...",
                   $"Full IKE test on \"{profile.Name}\" (SA_INIT + PSK + EAP-MSCHAPv2 + Child SA)..."));
@@ -72,8 +75,20 @@ public static class IkeTunnelTest
             byte[] pwd = suppliedPassword ?? ProfileStore.LoadPassword(profile.Id);
             try
             {
-                var login = await IkeLogin.RunAsync(start.Channel, saInit, keys, auth.RawResponse,
-                    nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite);
+                // Empreinte du FortiGate vérifiée AVANT l'envoi de la réponse MSCHAPv2, exactement comme une vraie
+                // connexion (même ServerPinGuard) : serveur différent ou empreintes illisibles -> test arrêté.
+                // Premier contact (aucune empreinte) : le test continue comme une vraie première connexion, mais
+                // n'enregistre RIEN (seule une vraie connexion réussie fixe le serveur de référence).
+                var observedPin = ServerPinGuard.Observe(profile.Server, start.Channel.Peer, auth.ResponderId);
+                var keysNow = keys;
+                var (login, pinCheck) = await ServerPinGuard.SendPasswordAsync(pins ?? ServerPinStore.Machine, profile.Id,
+                    observedPin, ConnectStage.PskAuth, log,
+                    () => IkeLogin.RunAsync(start.Channel, saInit, keysNow, auth.RawResponse,
+                        nonceI, parsed.ResponderNonce, profile.Identity, pwd, subnets, childSpi: auth.ChildSpi, esp: espSuite));
+                log(pinCheck == PinCheck.Match
+                    ? Loc.T("✔ Identité du FortiGate vérifiée : même serveur que d'habitude", "✔ FortiGate identity verified: same server as usual")
+                    : Loc.T("Aucune empreinte connue pour ce FortiGate : le test ne l'enregistre pas (la première vraie connexion réussie le fera)",
+                            "No known fingerprint for this FortiGate: the test does not save it (the first successful real connection will)"));
 
                 log(Loc.T($"EAP : {login.Status}", $"EAP: {login.Status}"));
                 log(Loc.T($"Réseaux accordés par le FortiGate : {login.AcceptedTsR}", $"Networks granted by the FortiGate: {login.AcceptedTsR}") +
@@ -95,12 +110,14 @@ public static class IkeTunnelTest
                 {
                     log(Loc.T("Liste split tunnel (Config Mode) : ", "Split tunnel list (Config Mode): ") +
                         (login.SplitSubnets is { Count: > 0 } ? string.Join(", ", login.SplitSubnets) : Loc.T("aucune", "none")));
+                    var localNetworks = RoutePlanner.LocalNetworks();
                     var plan = RoutePlanner.Plan(login.AcceptedSubnets, login.SplitSubnets, saInit.Address, out string? routeError,
-                                   requested: subnets, localNetworks: RoutePlanner.LocalNetworks())
+                                   requested: subnets, localNetworks: localNetworks, localServices: RoutePlanner.LocalServicesNow())
                                ?? throw new InvalidOperationException(routeError);
                     var routes = plan.Routes;
                     log(Loc.T($"Routes retenues : {string.Join(", ", routes)} ({plan.Source})", $"Routes kept: {string.Join(", ", routes)} ({plan.Source})"));
                     foreach (var w in plan.Warnings) log($"⚠ {w}");
+                    foreach (var w in plan.InfrastructureWarnings ?? []) log($"⚠ {w}");
                     if (plan.FullTunnel)
                     {
                         // Le test ne pose pas de tunnel complet : il ne détourne pas tout le trafic du PC pendant 60 s
@@ -111,12 +128,13 @@ public static class IkeTunnelTest
                     }
                     IPAddress.TryParse(login.AssignedIp, out var tunnelIp);
                     if (RoutePlanner.CheckAssignedIp(tunnelIp, saInit.Address, RoutePlanner.ActiveAddresses(),
-                            TunnelRegistry.Others(profile.Id)) is { } ipError)
+                            TunnelRegistry.Others(profile.Id), localNetworks) is { } ipError)
                         throw new InvalidOperationException(ipError);
 
-                    // Tunnel actif 60 s : pinguer une machine du réseau distant pendant ce temps
+                    // Tunnel actif 60 s : pinguer une machine du réseau distant pendant ce temps.
+                    // Même filtre entrant que la vraie connexion
                     await RunTunnelForAsync(start.Channel, new EspSession(child),
-                        tunnelIp!, routes, log, TunnelSeconds);
+                        tunnelIp!, routes, new InboundFilter(tunnelIp!, routes, localNetworks), log, TunnelSeconds);
                 }
                 finally
                 {
@@ -129,6 +147,12 @@ public static class IkeTunnelTest
             {
                 CryptographicOperations.ZeroMemory(pwd);
             }
+        }
+        catch (DiagnosisException d)
+        {
+            // Arrêt volontaire (ex. FortiGate qui n'est pas celui d'habitude) : cause et conseil, comme une connexion
+            log(Loc.T($"✖ Test arrêté : {d.Diagnosis.Cause}.", $"✖ Test stopped: {d.Diagnosis.Cause}."));
+            log(Loc.T($"   À faire : {d.Diagnosis.Advice}", $"   To do: {d.Diagnosis.Advice}"));
         }
         catch (Exception ex)
         {
@@ -148,7 +172,7 @@ public static class IkeTunnelTest
 
     private static async Task RunTunnelForAsync(
         IkeChannel channel, EspSession esp,
-        IPAddress tunnelIp, IReadOnlyList<Ipv4Subnet> remoteSubnets, Action<string> log, int seconds)
+        IPAddress tunnelIp, IReadOnlyList<Ipv4Subnet> remoteSubnets, InboundFilter filter, Action<string> log, int seconds)
     {
         using var tun = TunDevice.Open();
         log(Loc.T("Adaptateur WinTun créé", "WinTun adapter created"));
@@ -164,7 +188,7 @@ public static class IkeTunnelTest
 
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
         var outTask = OutboundAsync(tun, channel, esp, log, cts.Token);
-        var inTask = InboundAsync(tun, channel, esp, log, cts.Token);
+        var inTask = InboundAsync(tun, channel, esp, filter, log, cts.Token);
         await Task.WhenAll(outTask, inTask);
     }
 
@@ -202,9 +226,9 @@ public static class IkeTunnelTest
 
     // UDP 4500 / TCP -> ESP -> WinTun
     private static async Task InboundAsync(
-        ITunDevice tun, IkeChannel channel, EspSession esp, Action<string> log, CancellationToken ct)
+        ITunDevice tun, IkeChannel channel, EspSession esp, InboundFilter filter, Action<string> log, CancellationToken ct)
     {
-        int received = 0, injected = 0, keepalives = 0, ikeMessages = 0;
+        int received = 0, injected = 0, keepalives = 0, ikeMessages = 0, filtered = 0, dropped = 0;
         try
         {
             while (true)
@@ -231,17 +255,27 @@ public static class IkeTunnelTest
                 byte[]? ip = esp.Decrypt(p.Data);
                 if (ip is null)
                     continue;
+                // Même filtre que la vraie connexion : destination = notre IP, source autorisée dans le tunnel
+                if (!filter.Allows(ip))
+                {
+                    filtered++;
+                    continue;
+                }
 
-                tun.Send(ip);
-                injected++;
+                try
+                {
+                    tun.Send(ip);
+                    injected++;
+                }
+                catch (InvalidOperationException) { dropped++; }   // anneau plein : ce paquet seulement
             }
         }
         catch (OperationCanceledException) { }
         catch (System.IO.IOException ex) { log(Loc.T($"Réception interrompue : {ex.Message}", $"Receiving interrupted: {ex.Message}")); }
         log(Loc.T($"Paquets reçus du FortiGate : {received} (keepalives {keepalives}, IKE {ikeMessages}), " +
-                  $"ESP valides et injectés : {injected}",
+                  $"ESP valides et injectés : {injected}, filtrés (adresse non autorisée) : {filtered}, perdus (interface) : {dropped}",
                   $"Packets received from the FortiGate: {received} (keepalives {keepalives}, IKE {ikeMessages}), " +
-                  $"valid ESP injected: {injected}"));
+                  $"valid ESP injected: {injected}, filtered (unauthorized address): {filtered}, dropped (interface): {dropped}"));
         log(Loc.T($"Rejets ESP : SPI {esp.RejectedSpi}, ICV {esp.RejectedIcv}, rejeu {esp.RejectedReplay}, " +
                   $"format {esp.RejectedFormat}, padding {esp.RejectedPadding}",
                   $"ESP rejects: SPI {esp.RejectedSpi}, ICV {esp.RejectedIcv}, replay {esp.RejectedReplay}, " +

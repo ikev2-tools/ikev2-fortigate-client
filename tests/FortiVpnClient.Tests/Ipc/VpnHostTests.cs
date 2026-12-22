@@ -190,6 +190,204 @@ public class VpnHostTests
         await host.StopAsync();
     }
 
+    // ---------------------------------------------------------------- application qui ne lit plus
+
+    // Flux d'une application bloquée : aucune écriture n'aboutit (même annulée) tant qu'il n'est pas fermé
+    private sealed class StuckStream : Stream
+    {
+        public readonly TaskCompletionSource Disposed = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => true;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken ct = default)
+        {
+            await Disposed.Task.WaitAsync(ct);
+            return 0;
+        }
+
+        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken ct = default)
+        {
+            await Disposed.Task;   // ignore l'annulation, comme un pipe dont l'autre bout ne lit plus
+            throw new ObjectDisposedException(nameof(StuckStream));
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            Disposed.TrySetResult();
+            base.Dispose(disposing);
+        }
+    }
+
+    // Première application : bloquée ; les suivantes : canal TCP de test
+    private sealed class StuckFirstListener : IIpcListener
+    {
+        private readonly LoopbackListener _tcp = new();
+        private int _accepted;
+        public readonly StuckStream Stuck = new();
+        public int Port => _tcp.Port;
+        public string Description => "test";
+
+        public Task<IpcConnection> AcceptAsync(Action<string> refused, CancellationToken ct) =>
+            Interlocked.Increment(ref _accepted) == 1
+                ? Task.FromResult(new IpcConnection(Stuck, "stuck"))
+                : _tcp.AcceptAsync(refused, ct);
+
+        public void Dispose() => _tcp.Dispose();
+    }
+
+    private static (VpnServiceClient Client, List<IpcUpdateStatus> Updates) Reader(int port)
+    {
+        var client = new VpnServiceClient(new LoopbackConnector(port));
+        var updates = new List<IpcUpdateStatus>();
+        client.UpdateReceived += u => { lock (updates) updates.Add(u); };
+        client.Start();
+        return (client, updates);
+    }
+
+    private static UpdateResult Result(int i) => new(UpdateOutcome.Failed, new Version(9, 9, i), "échec " + i);
+
+    [Fact]
+    public async Task Une_application_qui_ne_lit_plus_ne_bloque_pas_les_autres()
+    {
+        var listener = new StuckFirstListener();
+        var host = new VpnHost(listener, null, managesProfiles: false) { WriteTimeout = TimeSpan.FromMinutes(5) };
+        host.Start();
+        var (client, updates) = Reader(listener.Port);
+        await WaitUntil(() => client.IsServiceAvailable);
+
+        // L'application bloquée est toujours là (délai d'écriture long), mais les envois aux autres passent
+        host.PublishUpdateResult(Result(1));
+        await WaitUntil(() => Has(updates, u => u.Version == "9.9.1"));
+        Assert.False(listener.Stuck.Disposed.Task.IsCompleted);
+
+        client.Dispose();
+        await host.StopAsync();
+        Assert.True(listener.Stuck.Disposed.Task.IsCompleted);
+    }
+
+    [Fact]
+    public async Task Une_application_bloquee_est_fermee_apres_le_delai_d_ecriture()
+    {
+        var listener = new StuckFirstListener();
+        var host = new VpnHost(listener, null, managesProfiles: false) { WriteTimeout = TimeSpan.FromMilliseconds(300) };
+        host.Start();
+        await listener.Stuck.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));   // premier envoi (état) bloqué : fermée
+
+        var (client, updates) = Reader(listener.Port);
+        await WaitUntil(() => client.IsServiceAvailable);
+        host.PublishUpdateResult(Result(2));
+        await WaitUntil(() => Has(updates, u => u.Version == "9.9.2"));
+
+        client.Dispose();
+        await host.StopAsync();
+    }
+
+    [Fact]
+    public async Task Une_application_dont_la_file_deborde_est_fermee()
+    {
+        var listener = new StuckFirstListener();
+        var host = new VpnHost(listener, null, managesProfiles: false) { WriteTimeout = TimeSpan.FromMinutes(5), OutboxCapacity = 64 };
+        host.Start();
+        var (client, updates) = Reader(listener.Port);
+        await WaitUntil(() => client.IsServiceAvailable);
+
+        // Chaque résultat = une ligne de journal + une étape : la file de l'application bloquée déborde
+        for (int i = 1; i <= 50; i++)
+        {
+            host.PublishUpdateResult(Result(i));
+            await Task.Delay(5);
+        }
+        await listener.Stuck.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        await WaitUntil(() => Has(updates, u => u.Version == "9.9.50"));
+        Assert.True(client.IsServiceAvailable);   // l'application qui lit reste connectée
+
+        client.Dispose();
+        await host.StopAsync();
+    }
+
+    // ---------------------------------------------------------------- limites (fonctions pures)
+
+    [Fact]
+    public void Tests_limites_a_un_toutes_les_30_secondes_pour_un_utilisateur()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        Assert.True(VpnHost.TestAllowed(false, null, now));
+        Assert.False(VpnHost.TestAllowed(false, now.AddSeconds(-10), now));
+        Assert.True(VpnHost.TestAllowed(false, now.AddSeconds(-30), now));
+        Assert.True(VpnHost.TestAllowed(true, now.AddSeconds(-1), now));    // administrateur : pas de limite
+        Assert.True(VpnHost.TestAllowed(false, now.AddMinutes(5), now));    // horloge reculée : pas de blocage
+    }
+
+    [Fact]
+    public void Nombre_de_connexions_par_compte_limite()
+    {
+        Assert.Null(VpnHost.QuotaProblem(VpnHost.MaxProfilesPerOwner - 1, 1));
+        Assert.NotNull(VpnHost.QuotaProblem(VpnHost.MaxProfilesPerOwner, 1));
+    }
+
+    [Fact]
+    public void Liste_des_connexions_trop_grande_reduite_sous_la_limite_du_message()
+    {
+        const string Me = "uid:1000";
+        var profiles = new List<FortiVpnClient.Core.Profiles.VpnProfile>();
+        for (int i = 0; i < 400; i++)
+            profiles.Add(new FortiVpnClient.Core.Profiles.VpnProfile
+            {
+                Name = $"Connexion {i:D3} " + new string('x', 40),
+                Server = new string('s', 60) + ".example.com",
+                Identity = new string('i', 100),
+                Owner = i % 10 == 0 ? Me : i % 10 == 1 ? null : "uid:2000",   // 40 à moi, 40 partagées, 320 à un autre
+                Subnets = new() { "10.0.0.0/8", "192.168.1.0/24" }
+            });
+        var mine = profiles.Where(p => p.Owner == Me).Select(p => p.Id).ToHashSet();
+        var e = new IpcEvent
+        {
+            Kind = IpcEventKind.Profiles, Profiles = profiles.ToList(),
+            MissingPsk = profiles.Select(p => p.Id).ToList(), MissingPassword = profiles.Select(p => p.Id).ToList(),
+            ReadOnlyProfiles = profiles.Where(p => p.Owner is null).Select(p => p.Id).ToList()
+        };
+        Assert.True(IpcProtocol.MeasureBytes(e) > IpcProtocol.MaxMessageBytes);
+
+        int removed = VpnHost.FitProfilesEvent(e, Me);
+
+        Assert.True(removed > 0);
+        Assert.Equal(400, e.Profiles!.Count + removed);
+        Assert.True(IpcProtocol.MeasureBytes(e) <= IpcProtocol.MaxMessageBytes);
+        Assert.All(e.MissingPsk!, id => Assert.Contains(e.Profiles, p => p.Id == id));   // listes cohérentes
+        Assert.All(e.ReadOnlyProfiles!, id => Assert.Contains(e.Profiles, p => p.Id == id));
+        // Retirées d abord : celles des autres comptes ; celles de ce compte et les partagées sont gardées
+        Assert.Equal(40, e.Profiles.Count(p => mine.Contains(p.Id)));
+        Assert.Equal(40, e.Profiles.Count(p => p.Owner is null));
+    }
+
+    [Fact]
+    public void Liste_normale_inchangee()
+    {
+        var e = new IpcEvent { Kind = IpcEventKind.Profiles, Profiles = new() { new() { Name = "A", Server = "192.0.2.1" } } };
+        Assert.Equal(0, VpnHost.FitProfilesEvent(e, "uid:1000"));
+        Assert.Single(e.Profiles!);
+    }
+
+    [Fact]
+    public void Refus_de_connexion_journalises_une_fois_par_minute_et_par_programme()
+    {
+        var now = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
+        var limiter = new RefusalLogLimiter(TimeSpan.FromMinutes(1), () => now);
+        Assert.Equal("refus", limiter.Filter("a.exe", "refus"));
+        for (int i = 0; i < 100; i++) Assert.Null(limiter.Filter("a.exe", "refus"));
+        Assert.Equal("autre", limiter.Filter("b.exe", "autre"));   // un autre programme n'est pas tu
+        now = now.AddMinutes(1);
+        Assert.Contains("100", limiter.Filter("a.exe", "refus"));   // nombre de refus tus indiqué
+    }
+
     private static async Task WaitUntil(Func<bool> condition)
     {
         for (int i = 0; i < 100 && !condition(); i++) await Task.Delay(50);
