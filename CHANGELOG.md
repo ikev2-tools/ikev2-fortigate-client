@@ -2,6 +2,30 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.4] - 2026-12-22
+
+### Sécurité
+- **Mises à jour signées** : les publications sont maintenant signées avec une clé gardée hors ligne sur le poste du mainteneur, jamais sur GitHub. Le fichier `SHA256SUMS.txt.sig` signe `SHA256SUMS.txt` (ECDSA P-256).
+  - La mise à jour intégrée (version portable et service Windows de la version installée) vérifie cette signature avec la clé publique intégrée à l'application, avant d'utiliser la moindre empreinte.
+  - Signature absente ou invalide : la mise à jour est refusée avec un message qui renvoie vers la page de la publication. Il n'y a jamais de repli sur une publication non signée. Un compte GitHub piraté ne peut donc plus faire installer une fausse version avec les droits Système.
+  - Vérification à la main possible avec `openssl` (clé publique et commandes dans le README).
+- **« Test IKE »** : il vérifie maintenant l'empreinte du FortiGate avant d'envoyer la réponse liée au mot de passe, comme une vraie connexion. Un faux FortiGate connaissant la PSK ne peut plus en tirer de quoi attaquer le mot de passe. Un simple test n'enregistre jamais l'empreinte d'un nouveau serveur.
+- **Paquets entrants** : un filtre commun à la connexion et au test refuse les adresses source réservées (0/8, 127/8, 169.254/16, multicast…) et, en tunnel complet, les adresses du réseau local du PC.
+- **Réseau local** : une adresse de tunnel attribuée à l'intérieur du réseau local du PC est refusée. Une route qui couvre la passerelle ou un serveur DNS local est signalée par un avertissement.
+- **Interface du tunnel perdue** : si l'interface virtuelle disparaît pendant la connexion, l'application le détecte et se déconnecte, au lieu de rester « Connecté » pendant que le trafic sort en clair.
+- **Messages IKE rejoués** : un ancien message renvoyé par un tiers ne fait plus croire que le FortiGate répond encore.
+- **Tunnel complet** : le message précise qu'il ne concerne que l'IPv4. Sous Linux tout le DNS passe par le VPN (`~.`), sous Windows le DNS du VPN est prioritaire. Un avertissement s'affiche si le DNS risque de sortir hors du tunnel.
+- **Service et démon** : un client qui ne lit plus ses messages ne bloque plus les autres utilisateurs (file bornée, déconnexion au bout de 5 s). Limites contre l'engorgement : un test toutes les 30 s pour les non-administrateurs, 50 connexions par utilisateur, journal des refus limité.
+- **Mises à jour de la version installée** : les fichiers temporaires sont préparés dans un dossier protégé, et le nettoyage au démarrage ne supprime plus que des dossiers créés par le système, sans jamais suivre de lien.
+- **Connexions partagées (Linux)** : un mot de passe enregistré n'est jamais envoyé avec une PSK saisie par un autre utilisateur.
+- **Linux** : `sudo fortivpn connect <nom>` choisit d'abord la connexion partagée et refuse les noms ambigus ; `fortivpn list` affiche l'ID et le propriétaire. Les exports `.fvpn` sont lisibles par leur seul propriétaire et ne suivent pas les liens. Les fichiers de verrou sont protégés.
+- **Noms de connexion** : caractères de contrôle et d'inversion de sens refusés, longueurs limitées.
+- **Changement de serveur ou d'identifiant** : les anciens secrets sont effacés avant d'enregistrer la nouvelle cible.
+- **Empreintes des FortiGate** : une erreur de lecture passagère n'efface plus les empreintes des autres connexions, et une copie `.bak` est gardée. Un échec d'enregistrement de l'empreinte est affiché comme un problème.
+
+### Corrigé
+- **Connexion impossible avec certains mots de passe** (environ 1 sur 65 000) : le DES de .NET refusait une clé « faible » dans le calcul MSCHAPv2.
+
 ## [1.5.3] - 2026-12-21
 
 ### Corrigé

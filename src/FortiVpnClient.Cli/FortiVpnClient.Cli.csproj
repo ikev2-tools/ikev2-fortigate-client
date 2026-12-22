@@ -12,7 +12,7 @@
     <!-- Pas de « startup hooks » (DOTNET_STARTUP_HOOKS) : aucune DLL étrangère chargée au démarrage
          par une variable d'environnement (le service et le moteur tournent avec des droits élevés) -->
     <StartupHookSupport>false</StartupHookSupport>
-    <Version>1.5.3</Version>
+    <Version>1.5.4</Version>
     <Product>FortiVpnClient</Product>
     <Description>Client VPN IKEv2 pour FortiGate (Linux)</Description>
     <!-- Pas de dépendance à libicu : rien ne dépend de la culture -->
