@@ -2,6 +2,14 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.6] - 2026-12-28
+
+### Ajouté
+- **Mode carnaval** : pendant la saison du carnaval, l'application se met aux couleurs de la fête — des confettis multicolores tombent et tournent sur la fenêtre principale, et le logo, le nom et le bouton principal passent en couleurs vives (le fond et le texte restent inchangés pour la lisibilité). Windows et Linux.
+  - **Automatique aux bonnes dates** : actif de l'Épiphanie (6 janvier) au mercredi des Cendres. Ces dates sont calculées chaque année (elles suivent Pâques), donc le carnaval s'allume et s'éteint tout seul.
+  - **Bouton activer / désactiver** : un bouton apparaît pendant la saison pour couper ou remettre le carnaval à la main. Le choix est mémorisé.
+  - Discret et léger : confettis non cliquables, animation en pause quand la fenêtre est cachée.
+
 ## [1.5.5] - 2026-12-28
 
 ### Ajouté
