@@ -304,5 +304,8 @@
                 </DockPanel>
             </Border>
         </Grid>
+
+        <!-- Flocons de Noël (décembre seulement) : par-dessus tout, sans gêner les clics -->
+        <Canvas x:Name="SnowLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
     </Grid>
 </Window>

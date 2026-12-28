@@ -45,6 +45,11 @@ public partial class MainWindow : Window
 
         if (_vm.Profiles.Count == 0)
             _vm.AddLog(Tr.T("NoProfileYet"));
+
+        // Flocons de Noël : seulement en décembre, repartent tout seuls le 1er janvier.
+        // (Le Canvas garde l'animation en vie via ses abonnements d'événements.)
+        if (Themes.SnowFall.InSeason)
+            _ = new Themes.SnowFall(SnowLayer);
     }
 
     // ---------------------------------------------------------------- thème et langue

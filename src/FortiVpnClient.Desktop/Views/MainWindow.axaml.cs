@@ -46,6 +46,11 @@ public partial class MainWindow : Window
         // Pastille « Mise à jour » dans la barre latérale
         _app.Updates.Changed += RefreshUpdatePill;
         RefreshUpdatePill();
+
+        // Flocons de Noël : seulement en décembre, repartent tout seuls le 1er janvier.
+        // (Le Canvas garde l'animation en vie via ses abonnements d'événements.)
+        if (Themes.SnowFall.InSeason)
+            _ = new Themes.SnowFall(SnowLayer);
     }
 
     // ---------------------------------------------------------------- à propos et mises à jour
