@@ -115,6 +115,10 @@
                     </Button>
                 </StackPanel>
 
+                <!-- Connexion partagée / d'un autre compte : pourquoi Modifier et Supprimer sont grisés -->
+                <TextBlock x:Name="ReadOnlyNote" DockPanel.Dock="Bottom" Classes="caption"
+                           Margin="4,8,4,0" TextWrapping="Wrap" IsVisible="False"/>
+
                 <!-- Aucun profil -->
                 <TextBlock x:Name="EmptyHint" DockPanel.Dock="Top" Classes="caption" Margin="4,8,4,0" IsVisible="False" l:L.Key="EmptyHint"/>
 

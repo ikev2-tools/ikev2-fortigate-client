@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.7] - 2026-12-28
+
+### Corrigé
+- **Linux : explication quand « Modifier » et « Supprimer » sont grisés.** Une connexion partagée entre les comptes de l'ordinateur (sans propriétaire) ne peut être modifiée ou supprimée que par un administrateur — c'est voulu. Mais les boutons étaient grisés sans un mot d'explication visible, ce qui laissait l'utilisateur bloqué sans comprendre pourquoi (issue #4). Une note apparaît désormais sous les boutons avec la raison et la commande à lancer en administrateur (`sudo fortivpn edit "<nom>"`). Les autorisations n'ont pas changé : aucun nouveau droit accordé.
+
 ## [1.5.6] - 2026-12-28
 
 ### Ajouté

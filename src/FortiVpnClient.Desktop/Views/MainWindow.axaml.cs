@@ -243,6 +243,9 @@ public partial class MainWindow : Window
             ToolTip.SetTip(b, readOnlyTip);
             ToolTip.SetShowOnDisabled(b, readOnly);
         }
+        // La raison du grisage, visible (pas seulement au survol) : l'utilisateur ne reste pas bloqué sans explication
+        ReadOnlyNote.Text = readOnlyTip;
+        ReadOnlyNote.IsVisible = readOnly;
         EmptyHint.IsVisible = _vm.Profiles.Count == 0;
     }
 
