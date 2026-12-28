@@ -17,6 +17,7 @@ public partial class MainWindow : Window
     private readonly MainViewModel _vm;
     private readonly App _app;
     private bool _syncingSelection;
+    private Themes.Confetti? _confetti;
 
     public MainWindow(MainViewModel vm, App app)
     {
@@ -36,7 +37,7 @@ public partial class MainWindow : Window
         UpdateSettingsButtons();
 
         // Changement de langue : les textes calculés en code sont mis à jour (les autres sont liés)
-        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); };
+        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); RefreshCarnival(); };
         _app.ThemeChanged += OnThemeChanged;
 
         // Pastille « Mise à jour » dans la barre latérale
@@ -50,6 +51,36 @@ public partial class MainWindow : Window
         // (Le Canvas garde l'animation en vie via ses abonnements d'événements.)
         if (Themes.SnowFall.InSeason)
             _ = new Themes.SnowFall(SnowLayer);
+
+        // Carnaval : bouton + confettis (démarre tout seul si la fenêtre s'ouvre en saison).
+        _confetti = new Themes.Confetti(CarnivalLayer);
+        RefreshCarnival();
+    }
+
+    // ---------------------------------------------------------------- carnaval
+
+    // Met à jour le bouton carnaval et les confettis selon la saison et le réglage de l'utilisateur.
+    // Le bouton n'apparaît qu'en saison, ou quand le carnaval a été forcé (pour pouvoir le recouper).
+    private void RefreshCarnival()
+    {
+        var now = DateTime.Now;
+        bool active = _app.Settings.CarnivalActive(now);
+        bool show = Core.Theming.CarnivalSeason.IsActive(now) || _app.Settings.Carnival == CarnivalMode.On;
+
+        CarnivalButton.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        CarnivalButtonText.Text = Tr.T(active ? "CarnivalOff" : "CarnivalOn");
+
+        if (active) _confetti?.Start();
+        else _confetti?.Stop();
+    }
+
+    // Bascule le mode carnaval : On -> Off (ou l'inverse), réapplique le thème (recolore l'accent), rafraîchit.
+    private void Carnival_Click(object sender, RoutedEventArgs e)
+    {
+        _app.Settings.Carnival = _app.Settings.CarnivalActive(DateTime.Now) ? CarnivalMode.Off : CarnivalMode.On;
+        _app.Settings.Save();
+        _app.ApplyTheme(_app.Settings.Theme);   // réapplique la palette, surcouche carnaval comprise
+        RefreshCarnival();
     }
 
     // ---------------------------------------------------------------- thème et langue

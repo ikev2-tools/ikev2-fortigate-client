@@ -8,6 +8,7 @@ using FortiVpnClient.App.Settings;
 using FortiVpnClient.App.ViewModels;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Profiles;
+using FortiVpnClient.Core.Theming;
 using FortiVpnClient.Desktop.Themes;
 using FortiVpnClient.Desktop.ViewModels;
 
@@ -18,6 +19,7 @@ public partial class MainWindow : Window
     private readonly DesktopViewModel _vm;
     private readonly App _app;
     private bool _syncingSelection;
+    private Themes.Confetti? _confetti;
 
     // Constructeur requis par le concepteur XAML
     public MainWindow() : this(new DesktopViewModel(preview: true), (App)Avalonia.Application.Current!) { }
@@ -39,7 +41,8 @@ public partial class MainWindow : Window
         SyncSelection();
         UpdateState();
         UpdateSettingsButtons();
-        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); };
+        RefreshCarnival();
+        Tr.I.PropertyChanged += (_, _) => { UpdateState(); RefreshUpdatePill(); RefreshCarnival(); };
         ActualThemeVariantChanged += (_, _) => UpdateState();
         _app.ThemeChanged += OnThemeChanged;
 
@@ -102,6 +105,30 @@ public partial class MainWindow : Window
         bool en = Tr.I.Language == UiLanguage.En;
         LangFrButton.Classes.Set("on", !en);
         LangEnButton.Classes.Set("on", en);
+    }
+
+    // ---------------------------------------------------------------- carnaval
+
+    // Bouton visible en saison (Épiphanie → mercredi des Cendres) ou s'il a été activé à la main.
+    // Son libellé suit l'état courant (activer / désactiver) et la langue ; les confettis suivent l'état.
+    private void RefreshCarnival()
+    {
+        bool active = _app.Settings.CarnivalActive(DateTime.Now);
+        CarnivalButton.IsVisible = CarnivalSeason.IsActive(DateTime.Now) || _app.Settings.Carnival == CarnivalMode.On;
+        CarnivalButton.Content = Tr.T(active ? "CarnivalOff" : "CarnivalOn");
+
+        _confetti ??= new Themes.Confetti(CarnivalLayer);
+        if (active) _confetti.Start();
+        else _confetti.Stop();
+    }
+
+    // Bascule manuelle : inverse l'état courant, enregistre, réapplique le thème (couleurs du carnaval)
+    private void Carnival_Click(object? sender, RoutedEventArgs e)
+    {
+        _app.Settings.Carnival = _app.Settings.CarnivalActive(DateTime.Now) ? CarnivalMode.Off : CarnivalMode.On;
+        _app.Settings.Save();
+        _app.ApplyTheme(_app.Settings.Theme);
+        RefreshCarnival();
     }
 
     // ---------------------------------------------------------------- état

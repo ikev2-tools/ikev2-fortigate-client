@@ -170,6 +170,10 @@ public partial class App : Application
     // save: false sert aussi à l'aperçu en direct de la fenêtre « Couleurs ».
     public void ApplyTheme(AppTheme theme, bool save = true)
     {
+        // Retire l'éventuelle surcouche carnaval précédente avant de (re)poser la palette, pour revenir
+        // proprement en changeant de thème ou en coupant le carnaval.
+        RemoveCarnivalOverlay();
+
         if (theme == AppTheme.Custom)
         {
             Resources.MergedDictionaries[0] = Themes.CustomThemeResources.Create(Settings.BuildCustomPalette());
@@ -187,9 +191,59 @@ public partial class App : Application
                 Source = new Uri($"pack://application:,,,/Themes/{file}")
             };
         }
+
+        // Mode carnaval actif : on recolore uniquement l'accent (logo, bouton principal, pastilles de chip…)
+        // par-dessus le thème choisi, en gardant fond, texte et cartes pour la lisibilité.
+        if (Settings.CarnivalActive(DateTime.Now))
+            ApplyCarnivalOverlay();
+
         Settings.Theme = theme;
         if (save) Settings.Save();
         ThemeChanged?.Invoke();
+    }
+
+    // Surcouche carnaval : dictionnaire ajouté EN DERNIER dans MergedDictionaries, si bien qu'un DynamicResource
+    // résout « Rose », « RoseDark », « RoseDeep » et « RoseGradient » vers ces valeurs vives (le dernier dictionnaire
+    // qui définit une clé l'emporte). Référence gardée pour pouvoir la retirer ensuite.
+    private ResourceDictionary? _carnivalOverlay;
+
+    private void ApplyCarnivalOverlay()
+    {
+        var d = new ResourceDictionary();
+        d["Rose"] = Brush(CarnivalColors.Accent);
+        d["RoseDark"] = Brush(CarnivalColors.AccentDark);
+        d["RoseDeep"] = Brush(CarnivalColors.AccentDeep);
+
+        var gradient = new System.Windows.Media.LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(1, 1)
+        };
+        gradient.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(CarnivalColors.GradientFrom), 0));
+        gradient.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(CarnivalColors.GradientMid), 0.5));
+        gradient.GradientStops.Add(new System.Windows.Media.GradientStop(ParseColor(CarnivalColors.GradientTo), 1));
+        gradient.Freeze();
+        d["RoseGradient"] = gradient;
+
+        _carnivalOverlay = d;
+        Resources.MergedDictionaries.Add(d);
+    }
+
+    private void RemoveCarnivalOverlay()
+    {
+        if (_carnivalOverlay is null) return;
+        Resources.MergedDictionaries.Remove(_carnivalOverlay);
+        _carnivalOverlay = null;
+    }
+
+    private static System.Windows.Media.Color ParseColor(string hex) =>
+        (System.Windows.Media.Color)System.Windows.Media.ColorConverter.ConvertFromString(hex);
+
+    private static System.Windows.Media.SolidColorBrush Brush(string hex)
+    {
+        var b = new System.Windows.Media.SolidColorBrush(ParseColor(hex));
+        b.Freeze();
+        return b;
     }
 
     // Aperçu en direct de la fenêtre « Couleurs » : palette affichée SANS toucher aux préférences, si bien qu'un

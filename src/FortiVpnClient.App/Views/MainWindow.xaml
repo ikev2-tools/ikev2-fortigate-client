@@ -218,6 +218,18 @@
                     </StackPanel>
                 </Button>
 
+                <!-- Carnaval : active/coupe confettis et couleurs (visible en saison, ou si forcé) -->
+                <Button x:Name="CarnivalButton" DockPanel.Dock="Bottom" Style="{StaticResource PillButton}" Margin="0,12,0,0"
+                        HorizontalAlignment="Stretch" Visibility="Collapsed" Click="Carnival_Click"
+                        ToolTip="{Binding [CarnivalTip], Source={x:Static loc:Tr.I}}">
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Style="{StaticResource Icon}" Text="&#xEB51;" FontSize="12" Margin="0,0,6,0"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                        <TextBlock x:Name="CarnivalButtonText"
+                                   Foreground="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"/>
+                    </StackPanel>
+                </Button>
+
                 <!-- Modifier / supprimer -->
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0">
                     <Button x:Name="EditButton" Style="{StaticResource SecondaryButton}" Click="EditProfile_Click" Margin="0,0,8,0">
@@ -498,5 +510,7 @@
 
         <!-- Flocons de Noël (décembre seulement) : par-dessus tout, sans gêner les clics -->
         <Canvas x:Name="SnowLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
+        <!-- Confettis du carnaval (saison du carnaval, ou mode forcé) : par-dessus tout, sans gêner les clics -->
+        <Canvas x:Name="CarnivalLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
     </Grid>
 </Window>

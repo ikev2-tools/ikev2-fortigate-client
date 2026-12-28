@@ -95,6 +95,10 @@
                     </StackPanel>
                 </Button>
 
+                <!-- Carnaval : confettis et couleurs (automatique en saison, bascule manuelle sinon) -->
+                <Button x:Name="CarnivalButton" DockPanel.Dock="Bottom" Classes="pill" Margin="0,12,0,0"
+                        HorizontalAlignment="Stretch" IsVisible="False" Click="Carnival_Click" l:L.Tip="CarnivalTip"/>
+
                 <!-- Modifier / supprimer -->
                 <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="0,12,0,0" Spacing="8">
                     <Button x:Name="EditButton" Classes="secondary" Click="EditProfile_Click">
@@ -307,5 +311,8 @@
 
         <!-- Flocons de Noël (décembre seulement) : par-dessus tout, sans gêner les clics -->
         <Canvas x:Name="SnowLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
+
+        <!-- Confettis du carnaval (en saison ou activé à la main) : par-dessus tout, sans gêner les clics -->
+        <Canvas x:Name="CarnivalLayer" Grid.ColumnSpan="2" IsHitTestVisible="False" ClipToBounds="True"/>
     </Grid>
 </Window>

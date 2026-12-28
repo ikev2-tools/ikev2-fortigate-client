@@ -8,6 +8,10 @@ namespace FortiVpnClient.App.Settings;
 // Custom : couleurs choisies par l'utilisateur (CustomAccent, CustomDarkBase, CustomTint)
 public enum AppTheme { Pink, Dark, Light, Custom }
 
+// Mode carnaval (confettis + couleurs vives). Auto : actif tout seul pendant la saison du carnaval
+// (Épiphanie → mercredi des Cendres) ; On / Off : forcé par le bouton de l'interface.
+public enum CarnivalMode { Auto, On, Off }
+
 // Préférences de l'utilisateur (langue, thème, mises à jour). Aucun secret ni aucune donnée de connexion :
 // fichier simple dans %AppData%\FortiVpnClient\settings.json.
 public sealed class UserSettings
@@ -22,6 +26,17 @@ public sealed class UserSettings
     public string? CustomTint { get; set; }
 
     public CustomPalette BuildCustomPalette() => CustomPalette.FromSettings(CustomAccent, CustomDarkBase, CustomTint);
+
+    // Mode carnaval choisi (Auto par défaut : suit les dates du carnaval).
+    public CarnivalMode Carnival { get; set; } = CarnivalMode.Auto;
+
+    // Le carnaval doit-il être affiché maintenant (confettis + couleurs) ?
+    public bool CarnivalActive(DateTime now) => Carnival switch
+    {
+        CarnivalMode.On => true,
+        CarnivalMode.Off => false,
+        _ => CarnivalSeason.IsActive(now)
+    };
 
     // Vérification automatique des mises à jour (au démarrage puis toutes les 24 h). Absent d'un ancien fichier : activée.
     public bool CheckForUpdates { get; set; } = true;

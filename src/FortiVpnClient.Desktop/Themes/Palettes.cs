@@ -39,6 +39,31 @@ public static class Palettes
     {
         if (settings.Theme == AppTheme.Custom) ApplyCustom(app, settings.BuildCustomPalette());
         else Apply(app, settings.Theme);
+
+        // Carnaval : par-dessus le thème choisi, on ne remplace QUE l'accent (magenta vif + dégradé),
+        // en gardant le fond, le texte et les cartes du thème pour rester lisible. Hors saison / désactivé,
+        // le simple Apply ci-dessus a déjà rétabli l'accent du thème.
+        if (settings.CarnivalActive(System.DateTime.Now)) ApplyCarnival(app);
+    }
+
+    // Recolore uniquement les clés d'accent avec la palette du carnaval (partagée avec l'app Windows).
+    private static void ApplyCarnival(Application app)
+    {
+        var r = app.Resources;
+        r["Rose"] = new SolidColorBrush(Color.Parse(CarnivalColors.Accent));
+        r["RoseDark"] = new SolidColorBrush(Color.Parse(CarnivalColors.AccentDark));
+        r["RoseDeep"] = new SolidColorBrush(Color.Parse(CarnivalColors.AccentDeep));
+        r["RoseGradient"] = new LinearGradientBrush
+        {
+            StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+            EndPoint = new RelativePoint(1, 1, RelativeUnit.Relative),
+            GradientStops =
+            {
+                new GradientStop(Color.Parse(CarnivalColors.GradientFrom), 0),
+                new GradientStop(Color.Parse(CarnivalColors.GradientMid), 0.5),
+                new GradientStop(Color.Parse(CarnivalColors.GradientTo), 1)
+            }
+        };
     }
 
     // Thème « Personnalisé » : palette calculée (CustomPalette, mêmes clés)
