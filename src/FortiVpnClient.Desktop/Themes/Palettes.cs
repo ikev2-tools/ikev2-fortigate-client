@@ -34,6 +34,14 @@ public static class Palettes
         "#2EAD78", "#FDECEC", "#D9534F", "#FFF4E0", "#E09A2B",
         "#4C8DF6", "#2457D6", "#141F2933", "#FFFFFF", "#F1F4F8", ThemeVariant.Light);
 
+    // Madras : palette chaude (rouge créole, fond crème). La barre latérale reçoit en plus un motif à
+    // carreaux dessiné (MadrasPattern) ; ici, seules les couleurs sont posées.
+    private static readonly Palette Madras = new(
+        "#C1272D", "#9E1B20", "#6E1216", "#F4C9A8", "#FBEFE2", "#FFF9F0", "#FBEFD9",
+        "#FFFFFF", "#ECD9BD", "#2B1D14", "#8A6F55", "#D8C7B0", "#C9AE8F", "#F0A23B",
+        "#2EAD78", "#FDECEC", "#D9534F", "#FFF4E0", "#E09A2B",
+        "#E63946", "#F77F00", "#22402A1A", "#FFFFFF", "#FBEFE2", ThemeVariant.Light);
+
     // Thème choisi dans les préférences (Personnalisé : couleurs enregistrées)
     public static void Apply(Application app, UserSettings settings)
     {
@@ -72,6 +80,9 @@ public static class Palettes
         var r = app.Resources;
         foreach (var key in CustomPalette.BrushKeys)
             r[key] = new SolidColorBrush(ToColor(p[key]));
+        r["MadrasCard"] = new SolidColorBrush(Colors.Transparent);         // cartes madras : thème personnalisé → aucune
+        r["MadrasCardBorder"] = new SolidColorBrush(Colors.Transparent);
+        r["MadrasPanel"] = new SolidColorBrush(Colors.Transparent);
         r["RoseGradient"] = new LinearGradientBrush
         {
             StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
@@ -91,7 +102,7 @@ public static class Palettes
 
     public static void Apply(Application app, AppTheme theme)
     {
-        var p = theme switch { AppTheme.Dark => Dark, AppTheme.Light => Light, _ => Pink };
+        var p = theme switch { AppTheme.Dark => Dark, AppTheme.Light => Light, AppTheme.Madras => Madras, _ => Pink };
         var r = app.Resources;
         void Brush(string key, string color) => r[key] = new SolidColorBrush(Color.Parse(color));
 
@@ -103,6 +114,15 @@ public static class Palettes
         Brush("ErrorBack", p.ErrorBack); Brush("ErrorBorder", p.ErrorBorder);
         Brush("WarnBack", p.WarnBack); Brush("WarnBorder", p.WarnBorder);
         Brush("Surface", p.Surface); Brush("ItemHover", p.ItemHover); Brush("OnAccent", "#FFFFFF");
+
+        // Madras : le fond de la barre latérale est un tissu à carreaux ; le contenu (logo, connexions,
+        // réglages) est posé dans des cartes encadrées pour rester lisible et net. Transparent (donc sans
+        // effet) pour les autres thèmes.
+        bool madras = theme == AppTheme.Madras;
+        r["MadrasCard"] = new SolidColorBrush(madras ? Color.Parse("#F7FFFCF4") : Colors.Transparent);
+        r["MadrasCardBorder"] = new SolidColorBrush(madras ? Color.Parse("#B34A3526") : Colors.Transparent);
+        // Bloc des connexions : un seul grand encadré translucide (laisse voir le madras au travers)
+        r["MadrasPanel"] = new SolidColorBrush(madras ? Color.Parse("#D9FFFDF6") : Colors.Transparent);
 
         r["RoseGradient"] = new LinearGradientBrush
         {

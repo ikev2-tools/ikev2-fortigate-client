@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.9] - 2026-12-28
+
+### Ajouté
+- **Nouveau thème « Madras »** (Windows et Linux) : une palette chaude (rouge créole, fond crème) et un **fond à carreaux madras** tissé dans la barre latérale (jaune d'or, rouge, vert, orange, à bandes irrégulières). Pour rester lisible et net, le contenu est posé sur des **cartes encadrées** — logo, barre des connexions, réglages — et la liste des connexions est regroupée dans **un seul bloc translucide** qui laisse voir le tissu au travers. Se choisit comme les autres thèmes, via une nouvelle pastille dans le sélecteur de thème. Les autres thèmes sont inchangés.
+
 ## [1.5.8] - 2026-12-28
 
 ### Changé

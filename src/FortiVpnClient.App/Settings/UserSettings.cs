@@ -6,7 +6,7 @@ using FortiVpnClient.Core.Theming;
 namespace FortiVpnClient.App.Settings;
 
 // Custom : couleurs choisies par l'utilisateur (CustomAccent, CustomDarkBase, CustomTint)
-public enum AppTheme { Pink, Dark, Light, Custom }
+public enum AppTheme { Pink, Dark, Light, Custom, Madras }
 
 // Mode carnaval (confettis + couleurs vives). Auto : actif tout seul pendant la saison du carnaval
 // (Épiphanie → mercredi des Cendres) ; On / Off : forcé par le bouton de l'interface.

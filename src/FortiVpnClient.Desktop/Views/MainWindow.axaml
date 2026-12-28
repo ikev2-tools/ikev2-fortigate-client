@@ -13,22 +13,30 @@
 
         <!-- ============================================================ Barre latérale -->
         <Border Background="{DynamicResource Sidebar}">
+          <Panel>
+            <!-- Thème Madras : fond à carreaux (masqué pour les autres thèmes) -->
+            <t:MadrasPattern x:Name="MadrasLayer" IsVisible="False"/>
             <DockPanel Margin="20,24,20,18">
-                <!-- Logo -->
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,28">
-                    <Border Width="44" Height="44" CornerRadius="14" Background="{DynamicResource RoseGradient}"
-                            BoxShadow="{DynamicResource SoftShadow}">
-                        <t:IconPath Classes="icon" Data="{x:Static t:Icons.Shield}" Width="22" Height="22"
-                              Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AppName" Text="FortiVpnClient" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource RoseDeep}"/>
-                        <TextBlock Classes="caption" l:L.Key="Subtitle"/>
+                <!-- Logo (encadré : lisible sur le fond madras ; cadre invisible pour les autres thèmes) -->
+                <Border DockPanel.Dock="Top" Margin="0,0,0,24" Padding="10,8" CornerRadius="16"
+                        Background="{DynamicResource MadrasCard}" BorderBrush="{DynamicResource MadrasCardBorder}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="44" Height="44" CornerRadius="14" Background="{DynamicResource RoseGradient}"
+                                BoxShadow="{DynamicResource SoftShadow}">
+                            <t:IconPath Classes="icon" Data="{x:Static t:Icons.Shield}" Width="22" Height="22"
+                                  Stroke="{DynamicResource OnAccent}" StrokeThickness="2"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="AppName" Text="FortiVpnClient" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource RoseDeep}"/>
+                            <TextBlock Classes="caption" l:L.Key="Subtitle"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                </Border>
 
-                <!-- Titre de section + ajout -->
-                <Grid DockPanel.Dock="Top" Margin="2,0,0,8" ColumnDefinitions="*,Auto">
+                <!-- Titre de section + ajout (encadré pour rester lisible sur le fond madras) -->
+                <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="10,6" CornerRadius="12"
+                        Background="{DynamicResource MadrasCard}" BorderBrush="{DynamicResource MadrasCardBorder}" BorderThickness="1">
+                <Grid ColumnDefinitions="*,Auto">
                     <TextBlock Classes="section" l:L.Key="Connections" VerticalAlignment="Center"/>
                     <StackPanel Grid.Column="1" Orientation="Horizontal">
                         <Button x:Name="ImportButton" Classes="icon" Click="Import_Click" l:L.Tip="ImportTip">
@@ -42,9 +50,11 @@
                         </Button>
                     </StackPanel>
                 </Grid>
+                </Border>
 
                 <!-- Réglages : thème et langue -->
-                <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" Padding="2,12,0,0"
+                <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" Padding="10,12,10,8" CornerRadius="14"
+                        Background="{DynamicResource MadrasCard}"
                         BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0">
                     <Grid ColumnDefinitions="Auto,*,Auto" RowDefinitions="Auto,Auto">
                         <StackPanel>
@@ -53,6 +63,16 @@
                                 <Button x:Name="ThemePinkButton" Classes="swatch" Background="#E0457B" Click="ThemePink_Click" l:L.Tip="ThemePink"/>
                                 <Button x:Name="ThemeDarkButton" Classes="swatch" Background="#2A2428" Click="ThemeDark_Click" l:L.Tip="ThemeDark"/>
                                 <Button x:Name="ThemeLightButton" Classes="swatch" Background="#DFE4EB" Click="ThemeLight_Click" l:L.Tip="ThemeLight"/>
+                                <!-- Madras : palette chaude + fond à carreaux créole -->
+                                <Button x:Name="ThemeMadrasButton" Classes="swatch" Click="ThemeMadras_Click" l:L.Tip="ThemeMadras">
+                                    <Button.Background>
+                                        <LinearGradientBrush StartPoint="0%,0%" EndPoint="100%,100%">
+                                            <GradientStop Color="#D64550" Offset="0"/>
+                                            <GradientStop Color="#F2B705" Offset="0.5"/>
+                                            <GradientStop Color="#2A9D8F" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Button.Background>
+                                </Button>
                                 <!-- Personnalisé : ouvre la fenêtre « Couleurs » (aussi pour retoucher le thème actif) -->
                                 <Button x:Name="ThemeCustomButton" Classes="swatch" Click="ThemeCustom_Click" l:L.Tip="ThemeCustom">
                                     <Button.Background>
@@ -122,7 +142,10 @@
                 <!-- Aucun profil -->
                 <TextBlock x:Name="EmptyHint" DockPanel.Dock="Top" Classes="caption" Margin="4,8,4,0" IsVisible="False" l:L.Key="EmptyHint"/>
 
-                <ListBox x:Name="ProfileList" Classes="clean" SelectionChanged="ProfileList_SelectionChanged"
+                <!-- Connexions : un seul bloc translucide (laisse voir le madras au travers) -->
+                <Border Background="{DynamicResource MadrasPanel}" BorderBrush="{DynamicResource MadrasCardBorder}"
+                        BorderThickness="1" CornerRadius="14" Padding="6,4">
+                <ListBox x:Name="ProfileList" Classes="clean" Background="Transparent" SelectionChanged="ProfileList_SelectionChanged"
                          DoubleTapped="ProfileList_DoubleTapped" ScrollViewer.HorizontalScrollBarVisibility="Disabled">
                     <ListBox.ItemTemplate>
                         <DataTemplate x:DataType="vm:ProfileEntry">
@@ -155,7 +178,9 @@
                         </DataTemplate>
                     </ListBox.ItemTemplate>
                 </ListBox>
+                </Border>
             </DockPanel>
+          </Panel>
         </Border>
 
         <!-- ============================================================ Zone principale -->

@@ -184,6 +184,7 @@ public partial class App : Application
             {
                 AppTheme.Dark => "Palette.Dark.xaml",
                 AppTheme.Light => "Palette.Light.xaml",
+                AppTheme.Madras => "Palette.Madras.xaml",
                 _ => "Palette.Pink.xaml"
             };
             Resources.MergedDictionaries[0] = new ResourceDictionary

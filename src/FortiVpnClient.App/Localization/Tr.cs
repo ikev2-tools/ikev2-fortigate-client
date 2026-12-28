@@ -84,6 +84,7 @@ public sealed class Tr : INotifyPropertyChanged
         ["ThemePink"] = ("Rose", "Pink"),
         ["ThemeDark"] = ("Sombre", "Dark"),
         ["ThemeLight"] = ("Clair", "Light"),
+        ["ThemeMadras"] = ("Madras", "Madras"),
         ["ThemeCustom"] = ("Personnalisé…", "Custom…"),
 
         // Fenêtre « Couleurs » (thème personnalisé)

@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:loc="clr-namespace:FortiVpnClient.App.Localization"
+        xmlns:themes="clr-namespace:FortiVpnClient.App.Themes"
         Title="FortiVpnClient" Height="660" Width="1000" MinHeight="540" MinWidth="820"
         WindowStartupLocation="CenterScreen"
         Background="{DynamicResource Blush}" FontFamily="{StaticResource UiFont}" Foreground="{DynamicResource Ink}">
@@ -125,22 +126,30 @@
 
         <!-- ============================================================ Barre latérale -->
         <Border Background="{DynamicResource Sidebar}">
+          <Grid>
+            <!-- Thème Madras : fond à carreaux derrière le contenu (masqué pour les autres thèmes) -->
+            <themes:MadrasPattern x:Name="MadrasLayer" Visibility="Collapsed"/>
             <DockPanel Margin="20,24,20,18">
-                <!-- Logo -->
-                <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="0,0,0,28">
-                    <Border Width="44" Height="44" CornerRadius="14" Background="{DynamicResource RoseGradient}"
-                            Effect="{DynamicResource SoftShadow}">
-                        <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="20" Foreground="{DynamicResource OnAccent}"
-                                   HorizontalAlignment="Center"/>
-                    </Border>
-                    <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
-                        <TextBlock x:Name="AppName" Text="FortiVpnClient" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource RoseDeep}"/>
-                        <TextBlock Text="{Binding [Subtitle], Source={x:Static loc:Tr.I}}" Style="{StaticResource Caption}"/>
+                <!-- Logo (encadré : lisible sur le fond madras ; cadre invisible pour les autres thèmes) -->
+                <Border DockPanel.Dock="Top" Margin="0,0,0,24" Padding="10,8" CornerRadius="16"
+                        Background="{DynamicResource MadrasCard}" BorderBrush="{DynamicResource MadrasCardBorder}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal">
+                        <Border Width="44" Height="44" CornerRadius="14" Background="{DynamicResource RoseGradient}"
+                                Effect="{DynamicResource SoftShadow}">
+                            <TextBlock Style="{StaticResource Icon}" Text="&#xE72E;" FontSize="20" Foreground="{DynamicResource OnAccent}"
+                                       HorizontalAlignment="Center"/>
+                        </Border>
+                        <StackPanel Margin="12,0,0,0" VerticalAlignment="Center">
+                            <TextBlock x:Name="AppName" Text="FortiVpnClient" FontSize="17" FontWeight="Bold" Foreground="{DynamicResource RoseDeep}"/>
+                            <TextBlock Text="{Binding [Subtitle], Source={x:Static loc:Tr.I}}" Style="{StaticResource Caption}"/>
+                        </StackPanel>
                     </StackPanel>
-                </StackPanel>
+                </Border>
 
-                <!-- Titre de section + ajout -->
-                <Grid DockPanel.Dock="Top" Margin="2,0,0,8">
+                <!-- Titre de section + ajout (encadré pour rester lisible sur le fond madras) -->
+                <Border DockPanel.Dock="Top" Margin="0,0,0,8" Padding="10,6" CornerRadius="12"
+                        Background="{DynamicResource MadrasCard}" BorderBrush="{DynamicResource MadrasCardBorder}" BorderThickness="1">
+                <Grid>
                     <TextBlock Text="{Binding [Connections], Source={x:Static loc:Tr.I}}" Style="{StaticResource SectionTitle}" VerticalAlignment="Center"/>
                     <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                         <Button x:Name="ImportButton" Style="{StaticResource IconButton}" Content="&#xE8B5;"
@@ -152,9 +161,11 @@
                                 Click="AddProfile_Click" ToolTip="{Binding [AddConnection], Source={x:Static loc:Tr.I}}"/>
                     </StackPanel>
                 </Grid>
+                </Border>
 
-                <!-- Réglages : thème et langue -->
-                <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" Padding="2,12,0,0"
+                <!-- Réglages : thème et langue (encadré pour rester lisible sur le fond madras) -->
+                <Border DockPanel.Dock="Bottom" Margin="0,14,0,0" Padding="10,12,10,8" CornerRadius="14"
+                        Background="{DynamicResource MadrasCard}"
                         BorderBrush="{DynamicResource CardBorder}" BorderThickness="0,1,0,0">
                     <Grid>
                         <Grid.ColumnDefinitions>
@@ -175,6 +186,17 @@
                                         Click="ThemeDark_Click" ToolTip="{Binding [ThemeDark], Source={x:Static loc:Tr.I}}"/>
                                 <Button x:Name="ThemeLightButton" Style="{StaticResource ThemeSwatch}" Background="#DFE4EB"
                                         Click="ThemeLight_Click" ToolTip="{Binding [ThemeLight], Source={x:Static loc:Tr.I}}"/>
+                                <!-- Madras : palette chaude + fond à carreaux créole -->
+                                <Button x:Name="ThemeMadrasButton" Style="{StaticResource ThemeSwatch}"
+                                        Click="ThemeMadras_Click" ToolTip="{Binding [ThemeMadras], Source={x:Static loc:Tr.I}}">
+                                    <Button.Background>
+                                        <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                            <GradientStop Color="#D64550" Offset="0"/>
+                                            <GradientStop Color="#F2B705" Offset="0.5"/>
+                                            <GradientStop Color="#2A9D8F" Offset="1"/>
+                                        </LinearGradientBrush>
+                                    </Button.Background>
+                                </Button>
                                 <!-- Personnalisé : ouvre la fenêtre « Couleurs » (aussi pour retoucher le thème actif) -->
                                 <Button x:Name="ThemeCustomButton" Style="{StaticResource ThemeSwatch}"
                                         Click="ThemeCustom_Click" ToolTip="{Binding [ThemeCustom], Source={x:Static loc:Tr.I}}">
@@ -254,13 +276,18 @@
                 <TextBlock x:Name="EmptyHint" DockPanel.Dock="Top" Style="{StaticResource Caption}" Margin="4,8,4,0"
                            Visibility="Collapsed" Text="{Binding [EmptyHint], Source={x:Static loc:Tr.I}}"/>
 
-                <ListBox x:Name="ProfileList" Style="{StaticResource CleanList}"
-                         ItemTemplate="{StaticResource ProfileTemplate}"
-                         ItemContainerStyle="{StaticResource ProfileItem}"
-                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                         SelectionChanged="ProfileList_SelectionChanged"
-                         MouseDoubleClick="ProfileList_MouseDoubleClick"/>
+                <!-- Liste des connexions dans un seul bloc translucide (laisse voir le madras en filigrane) -->
+                <Border Background="{DynamicResource MadrasPanel}" BorderBrush="{DynamicResource MadrasCardBorder}"
+                        BorderThickness="1" CornerRadius="14" Padding="6,4">
+                    <ListBox x:Name="ProfileList" Style="{StaticResource CleanList}" Background="Transparent"
+                             ItemTemplate="{StaticResource ProfileTemplate}"
+                             ItemContainerStyle="{StaticResource ProfileItem}"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="ProfileList_SelectionChanged"
+                             MouseDoubleClick="ProfileList_MouseDoubleClick"/>
+                </Border>
             </DockPanel>
+          </Grid>
         </Border>
 
         <!-- ============================================================ Zone principale -->

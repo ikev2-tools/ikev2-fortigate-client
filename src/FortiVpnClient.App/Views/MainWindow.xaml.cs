@@ -88,6 +88,7 @@ public partial class MainWindow : Window
     private void ThemePink_Click(object sender, RoutedEventArgs e) => ChangeTheme(AppTheme.Pink);
     private void ThemeDark_Click(object sender, RoutedEventArgs e) => ChangeTheme(AppTheme.Dark);
     private void ThemeLight_Click(object sender, RoutedEventArgs e) => ChangeTheme(AppTheme.Light);
+    private void ThemeMadras_Click(object sender, RoutedEventArgs e) => ChangeTheme(AppTheme.Madras);
     private void LangFr_Click(object sender, RoutedEventArgs e) => ChangeLanguage(UiLanguage.Fr);
     private void LangEn_Click(object sender, RoutedEventArgs e) => ChangeLanguage(UiLanguage.En);
 
@@ -117,7 +118,11 @@ public partial class MainWindow : Window
         ThemePinkButton.BorderBrush = _app.Settings.Theme == AppTheme.Pink ? active : Brushes.Transparent;
         ThemeDarkButton.BorderBrush = _app.Settings.Theme == AppTheme.Dark ? active : Brushes.Transparent;
         ThemeLightButton.BorderBrush = _app.Settings.Theme == AppTheme.Light ? active : Brushes.Transparent;
+        ThemeMadrasButton.BorderBrush = _app.Settings.Theme == AppTheme.Madras ? active : Brushes.Transparent;
         ThemeCustomButton.BorderBrush = _app.Settings.Theme == AppTheme.Custom ? active : Brushes.Transparent;
+
+        // Fond à carreaux visible uniquement pour le thème Madras
+        MadrasLayer.Visibility = _app.Settings.Theme == AppTheme.Madras ? Visibility.Visible : Visibility.Collapsed;
 
         bool en = Tr.I.Language == UiLanguage.En;
         LangFrButton.Background = en ? Brushes.Transparent : Res("Rose");
