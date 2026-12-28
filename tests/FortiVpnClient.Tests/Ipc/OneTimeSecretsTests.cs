@@ -198,15 +198,19 @@ public class OneTimeSecretsTests
     }
 
     [Fact]
-    public void Profile_List_Marks_Shared_Connections_Read_Only_For_Users()
+    public void Profile_List_Read_Only_Depends_On_Vault()
     {
         var shared = new VpnProfile { Name = "Shared", Owner = null };
         var mine = new VpnProfile { Name = "Mine", Owner = Alice };
         var bobs = new VpnProfile { Name = "Bob", Owner = Bob };
         var all = new[] { shared, mine, bobs };
 
-        Assert.Equal(new[] { shared.Id }, VpnHost.ReadOnlyFor(false, Alice, all));
-        Assert.Empty(VpnHost.ReadOnlyFor(true, "uid:0", all));   // administrateur : tout modifiable
+        // Windows (coffre par utilisateur) : une connexion partagée reste en lecture seule pour un utilisateur
+        Assert.Equal(new[] { shared.Id }, VpnHost.ReadOnlyFor(false, Alice, managesProfiles: false, all));
+        // Linux (coffre du service) : un membre du groupe peut gérer les connexions partagées → aucune en lecture seule
+        Assert.Empty(VpnHost.ReadOnlyFor(false, Alice, managesProfiles: true, all));
+        // administrateur : tout modifiable
+        Assert.Empty(VpnHost.ReadOnlyFor(true, "uid:0", managesProfiles: true, all));
     }
 
     [Fact]

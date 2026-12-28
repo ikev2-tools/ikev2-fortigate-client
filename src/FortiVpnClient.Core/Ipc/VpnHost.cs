@@ -18,8 +18,10 @@ namespace FortiVpnClient.Core.Ipc;
 // Autorisations par compte (identifié par le système, voir IpcConnection) :
 //  - administrateur (Système, admin élevé, root) : tout ;
 //  - utilisateur : gère (modifie, exporte, supprime, fait confiance) les connexions qu'il a créées ou importées ;
-//    il peut aussi connecter / déconnecter les connexions « partagées » (sans propriétaire : créées avant cette
-//    règle, ou en ligne de commande par root). Il ne voit ni l'état, ni le journal des connexions des autres.
+//    il gère aussi les connexions « partagées » (sans propriétaire : créées en ligne de commande par root, ou
+//    avant cette règle) — Linux seulement, car le socket du service est réservé à root et au groupe « fortivpn » :
+//    en être membre, c'est déjà appartenir au groupe de confiance. Modifier une partagée la laisse partagée.
+//    Il ne voit ni l'état, ni le journal des connexions des autres.
 //  - Windows : les connexions sont dans le coffre de chaque utilisateur ; une session appartient au compte qui l'a lancée.
 public sealed class VpnHost
 {
@@ -130,10 +132,23 @@ public sealed class VpnHost
     public static bool CanManage(bool isAdmin, string callerId, string? owner) =>
         isAdmin || (owner is not null && callerId != IpcConnection.UnknownCaller && string.Equals(owner, callerId, StringComparison.Ordinal));
 
+    // Gérer, coffre du service (Linux) : comme CanManage, plus les connexions partagées (sans propriétaire)
+    // gérables par tout membre du groupe. Le socket du service n'est joignable que par root et le groupe
+    // « fortivpn » (droits 660, pair revérifié) : atteindre le service, c'est déjà être dans ce groupe de
+    // confiance. Une connexion partagée modifiée reste partagée (son propriétaire ne change pas).
+    // Windows (managesProfiles = false) : inchangé, administrateur ou propriétaire seulement.
+    public static bool CanManageShared(bool isAdmin, string callerId, bool managesProfiles, string? owner) =>
+        CanManage(isAdmin, callerId, owner)
+        || (managesProfiles && owner is null && callerId != IpcConnection.UnknownCaller);
+
     // Utiliser une connexion (connecter, déconnecter, voir son état et son journal) :
     // comme CanManage, plus les connexions sans propriétaire (partagées entre les utilisateurs de l'ordinateur).
     public static bool CanUse(bool isAdmin, string callerId, string? owner) =>
         owner is null || CanManage(isAdmin, callerId, owner);
+
+    // Gérer, pour ce service (tient compte du coffre Linux et du partage de groupe)
+    private bool CanManageHere(Client c, string? owner) =>
+        CanManageShared(c.IsAdmin, c.CallerId, _managesProfiles, owner);
 
     // Session ou ligne de journal visible par ce client (propriétaire inconnu : administrateurs seulement)
     private bool CanSee(Client c, Guid id) =>
@@ -707,7 +722,7 @@ public sealed class VpnHost
         {
             Kind = IpcEventKind.Profiles, Profiles = profiles,
             MissingPsk = missingPsk, MissingPassword = missingPassword,
-            ReadOnlyProfiles = ReadOnlyFor(c.IsAdmin, c.CallerId, profiles)
+            ReadOnlyProfiles = ReadOnlyFor(c.IsAdmin, c.CallerId, _managesProfiles, profiles)
         };
         int hidden = FitProfilesEvent(e, c.CallerId);
         if (hidden > 0)
@@ -770,8 +785,8 @@ public sealed class VpnHost
             : null;
 
     // Connexions que ce compte peut utiliser mais pas modifier (l'application le dit au lieu d'échouer à l'enregistrement)
-    internal static List<Guid> ReadOnlyFor(bool isAdmin, string callerId, IEnumerable<VpnProfile> profiles) =>
-        profiles.Where(p => CanUse(isAdmin, callerId, p.Owner) && !CanManage(isAdmin, callerId, p.Owner)).Select(p => p.Id).ToList();
+    internal static List<Guid> ReadOnlyFor(bool isAdmin, string callerId, bool managesProfiles, IEnumerable<VpnProfile> profiles) =>
+        profiles.Where(p => CanUse(isAdmin, callerId, p.Owner) && !CanManageShared(isAdmin, callerId, managesProfiles, p.Owner)).Select(p => p.Id).ToList();
 
     private void BroadcastProfiles()
     {
@@ -786,7 +801,7 @@ public sealed class VpnHost
         try
         {
             var existing = LoadProfile(profile.Id);
-            if (existing is not null && !CanManage(c.IsAdmin, c.CallerId, existing.Owner))
+            if (existing is not null && !CanManageHere(c, existing.Owner))
                 errors = new() { Denied(existing, existing.Owner, "edit") };
             else if (existing is null && ProfileQuotaProblem(c, 1) is { } quota)
                 errors = new() { quota };
@@ -855,7 +870,7 @@ public sealed class VpnHost
             var profile = id is { } x ? LoadProfile(x) : null;
             if (profile is null)
                 errors = new() { Loc.T("Connexion inconnue du service.", "Connection unknown to the service.") };
-            else if (!CanManage(c.IsAdmin, c.CallerId, profile.Owner))
+            else if (!CanManageHere(c, profile.Owner))
                 errors = new() { Denied(profile, profile.Owner, "export") };
             else if (!ProfileStore.HasPsk(profile.Id) || !ProfileStore.HasPassword(profile.Id))
                 errors = new() { Loc.T("Cette connexion n'a pas encore sa PSK et son mot de passe.", "This connection does not have its PSK and password yet.") };
@@ -930,7 +945,7 @@ public sealed class VpnHost
         }
         else known = _owners.TryGetValue(id, out owner);
 
-        if (!c.IsAdmin && (!known || !CanManage(false, c.CallerId, owner)))
+        if (!c.IsAdmin && (!known || !CanManageHere(c, owner)))
         {
             string why = known ? Denied(profile, owner, "trust") : Loc.T("connexion inconnue du service.", "connection unknown to the service.");
             Log(Loc.T($"⚠ Empreinte du FortiGate non oubliée : {why}", $"⚠ FortiGate fingerprint not forgotten: {why}"), caller: c.CallerId);
@@ -952,7 +967,7 @@ public sealed class VpnHost
     {
         List<string>? errors = null;
         var existing = LoadProfile(id);
-        if (existing is not null && !CanManage(c.IsAdmin, c.CallerId, existing.Owner))
+        if (existing is not null && !CanManageHere(c, existing.Owner))
             errors = new() { Denied(existing, existing.Owner, "remove") };
         else if (existing is null && !c.IsAdmin)
             errors = new() { Loc.T("Connexion inconnue du service.", "Connection unknown to the service.") };

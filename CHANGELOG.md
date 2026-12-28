@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.8] - 2026-12-28
+
+### Changé
+- **Linux : les membres du groupe `fortivpn` peuvent modifier et supprimer les connexions partagées**, sans passer par `sudo` (issue #4). Jusqu'ici, une connexion « partagée » (sans propriétaire — typiquement créée en ligne de commande par root) ne pouvait être gérée que par un administrateur, ce qui bloquait les utilisateurs du groupe. Le socket du service n'étant déjà joignable que par root et le groupe `fortivpn` (droits `660`, pair revérifié), l'appartenance à ce groupe est la frontière de confiance : en être membre suffit désormais pour gérer les connexions partagées. Une connexion partagée modifiée **reste partagée** (son propriétaire ne change pas). Les connexions appartenant à un autre compte restent, elles, invisibles et intouchables. Windows est inchangé (coffre par utilisateur).
+
 ## [1.5.7] - 2026-12-28
 
 ### Corrigé

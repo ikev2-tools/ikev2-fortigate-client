@@ -29,6 +29,22 @@ public class AuthorizationTests
         Assert.Equal(expected, VpnHost.CanManage(isAdmin, caller, owner));
 
     [Theory]
+    // Linux (coffre du service) : une connexion partagée est gérable par tout membre du groupe
+    [InlineData(false, Alice, true, null, true)]
+    // Windows (coffre par utilisateur) : une connexion partagée reste réservée aux administrateurs
+    [InlineData(false, Alice, false, null, false)]
+    // propriétaire : toujours, peu importe le coffre
+    [InlineData(false, Alice, true, Alice, true)]
+    // connexion d'un autre compte : jamais (même sur Linux, le partage ne concerne que les sans-propriétaire)
+    [InlineData(false, Alice, true, Bob, false)]
+    // compte non identifié : jamais, même pour une connexion partagée
+    [InlineData(false, IpcConnection.UnknownCaller, true, null, false)]
+    // administrateur : tout, partout
+    [InlineData(true, "uid:0", true, Bob, true)]
+    public void CanManageShared(bool isAdmin, string caller, bool managesProfiles, string? owner, bool expected) =>
+        Assert.Equal(expected, VpnHost.CanManageShared(isAdmin, caller, managesProfiles, owner));
+
+    [Theory]
     [InlineData(false, Alice, null, true)]    // partagée : tout membre peut s'y connecter
     [InlineData(false, Alice, Alice, true)]
     [InlineData(false, Alice, Bob, false)]
