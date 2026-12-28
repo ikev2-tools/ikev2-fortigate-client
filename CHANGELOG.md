@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.5.5] - 2026-12-28
+
+### Ajouté
+- **Flocons de Noël** : une petite chute de neige décorative tombe sur la fenêtre principale (Windows et Linux). Elle s'affiche en décembre seulement et disparaît toute seule le 1er janvier. Discrète, non cliquable, et mise en pause quand la fenêtre est réduite ou cachée pour ne rien consommer.
+
 ## [1.5.4] - 2026-12-22
 
 ### Sécurité
