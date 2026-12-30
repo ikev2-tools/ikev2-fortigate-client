@@ -9,6 +9,7 @@ using FortiVpnClient.App.ViewModels;
 using FortiVpnClient.Core.Localization;
 using FortiVpnClient.Core.Diagnostics;
 using FortiVpnClient.Core.Profiles;
+using FortiVpnClient.Core.Theming;
 
 namespace FortiVpnClient.App.Views;
 
@@ -121,8 +122,11 @@ public partial class MainWindow : Window
         ThemeMadrasButton.BorderBrush = _app.Settings.Theme == AppTheme.Madras ? active : Brushes.Transparent;
         ThemeCustomButton.BorderBrush = _app.Settings.Theme == AppTheme.Custom ? active : Brushes.Transparent;
 
-        // Fond à carreaux visible uniquement pour le thème Madras
-        MadrasLayer.Visibility = _app.Settings.Theme == AppTheme.Madras ? Visibility.Visible : Visibility.Collapsed;
+        // Le Madras n'est proposé que pendant la saison du carnaval (Épiphanie → mercredi des Cendres),
+        // déterminée par la date : hors saison, la pastille disparaît et le fond à carreaux ne s'affiche pas.
+        bool madrasSeason = CarnivalSeason.IsActive(DateTime.Now);
+        ThemeMadrasButton.Visibility = madrasSeason ? Visibility.Visible : Visibility.Collapsed;
+        MadrasLayer.Visibility = _app.Settings.Theme == AppTheme.Madras && madrasSeason ? Visibility.Visible : Visibility.Collapsed;
 
         bool en = Tr.I.Language == UiLanguage.En;
         LangFrButton.Background = en ? Brushes.Transparent : Res("Rose");

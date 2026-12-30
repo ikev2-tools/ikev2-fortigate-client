@@ -2,6 +2,11 @@
 
 Format : [Keep a Changelog](https://keepachangelog.com/fr/1.1.0/), versions [SemVer](https://semver.org/lang/fr/).
 
+## [1.6.0] - 2026-12-30
+
+### Changé
+- **Le thème « Madras » est désormais saisonnier : il n'apparaît que pendant la période du carnaval** (de l'Épiphanie au mercredi des Cendres, calculée d'après la date), comme la neige de Noël ou les confettis du carnaval. Hors de cette période, sa pastille disparaît du sélecteur de thème et le fond à carreaux ne s'affiche pas ; si « Madras » était le thème enregistré, l'application retombe proprement sur le thème par défaut (il réapparaîtra tout seul au prochain carnaval). Le thème lui-même (palette chaude + carreaux + cartes) est inchangé. Corrige la 1.5.9, où le Madras était proposé toute l'année.
+
 ## [1.5.9] - 2026-12-28
 
 ### Ajouté

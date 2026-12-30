@@ -45,8 +45,14 @@ public static class Palettes
     // Thème choisi dans les préférences (Personnalisé : couleurs enregistrées)
     public static void Apply(Application app, UserSettings settings)
     {
-        if (settings.Theme == AppTheme.Custom) ApplyCustom(app, settings.BuildCustomPalette());
-        else Apply(app, settings.Theme);
+        // Le thème Madras n'est proposé et affiché que pendant la saison du carnaval (Épiphanie →
+        // mercredi des Cendres), déterminée par la date. Hors saison, on retombe sur le thème par défaut
+        // même si « Madras » reste enregistré dans les préférences (il réapparaîtra au prochain carnaval).
+        var theme = settings.Theme;
+        if (theme == AppTheme.Madras && !CarnivalSeason.IsActive(System.DateTime.Now)) theme = AppTheme.Pink;
+
+        if (theme == AppTheme.Custom) ApplyCustom(app, settings.BuildCustomPalette());
+        else Apply(app, theme);
 
         // Carnaval : par-dessus le thème choisi, on ne remplace QUE l'accent (magenta vif + dégradé),
         // en gardant le fond, le texte et les cartes du thème pour rester lisible. Hors saison / désactivé,

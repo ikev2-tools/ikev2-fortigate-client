@@ -174,13 +174,18 @@ public partial class App : Application
         // proprement en changeant de thème ou en coupant le carnaval.
         RemoveCarnivalOverlay();
 
-        if (theme == AppTheme.Custom)
+        // Le thème Madras n'est proposé et affiché que pendant la saison du carnaval (Épiphanie →
+        // mercredi des Cendres), déterminée par la date. Hors saison, on affiche le thème par défaut
+        // même si « Madras » reste enregistré (il réapparaîtra au prochain carnaval).
+        var shown = theme == AppTheme.Madras && !CarnivalSeason.IsActive(DateTime.Now) ? AppTheme.Pink : theme;
+
+        if (shown == AppTheme.Custom)
         {
             Resources.MergedDictionaries[0] = Themes.CustomThemeResources.Create(Settings.BuildCustomPalette());
         }
         else
         {
-            string file = theme switch
+            string file = shown switch
             {
                 AppTheme.Dark => "Palette.Dark.xaml",
                 AppTheme.Light => "Palette.Light.xaml",

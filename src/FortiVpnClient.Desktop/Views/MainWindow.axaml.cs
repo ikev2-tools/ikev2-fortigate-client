@@ -104,8 +104,11 @@ public partial class MainWindow : Window
         ThemeLightButton.Classes.Set("on", _app.Settings.Theme == AppTheme.Light);
         ThemeMadrasButton.Classes.Set("on", _app.Settings.Theme == AppTheme.Madras);
         ThemeCustomButton.Classes.Set("on", _app.Settings.Theme == AppTheme.Custom);
-        // Fond à carreaux visible uniquement pour le thème Madras
-        MadrasLayer.IsVisible = _app.Settings.Theme == AppTheme.Madras;
+        // Le Madras n'est proposé que pendant la saison du carnaval (Épiphanie → mercredi des Cendres),
+        // déterminée par la date : hors saison, la pastille disparaît et le fond à carreaux ne s'affiche pas.
+        bool madrasSeason = CarnivalSeason.IsActive(DateTime.Now);
+        ThemeMadrasButton.IsVisible = madrasSeason;
+        MadrasLayer.IsVisible = _app.Settings.Theme == AppTheme.Madras && madrasSeason;
         bool en = Tr.I.Language == UiLanguage.En;
         LangFrButton.Classes.Set("on", !en);
         LangEnButton.Classes.Set("on", en);
